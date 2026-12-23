@@ -1,0 +1,40 @@
+name: PR gate
+
+# Resolving a review thread sends no event: rerun this job after resolving.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  pull_request_review:
+  pull_request_review_comment:
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: pr-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-gate:
+    name: pr gate (claims anchored, threads resolved, no shortcuts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Fetch the kitchen gate at its pinned commit
+        run: ci/kitchen.sh fetch
+      - name: Test the gate
+        run: cd .kitchen/kitchen && python -m unittest test_check.py test_gate.py
+      - name: The kitchen kit is present
+        run: python .kitchen/kitchen/check.py .
+      - name: Gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/kitchen.sh

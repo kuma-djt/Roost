@@ -11,8 +11,8 @@ autonomy = "drive"
 [checks]
 # The project's own checks, run in order by CI and by the pr-gate skill before a push.
 run = [
-  # No code yet. Replace this with the build, test and lint commands when there is.
-  "python3 -c \"import tomllib; tomllib.load(open('gate.toml', 'rb'))\"",
+  # No code yet. Add the build, test and lint commands with the first code, here and in CI.
+  "ci/kitchen.sh fetch && python3 .kitchen/kitchen/check.py .",
 ]
 
 [hard_stops]

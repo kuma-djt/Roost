@@ -1,8 +1,8 @@
 # PR gate
 
-Every pull request passes the same gate. Whatever a machine can check runs from `gate.toml` and is meant to block the merge. The rest is review rules, applied in the same order every time.
+Every pull request passes the same gate. Whatever a machine can check runs from `gate.toml` and shows red on the PR when it fails. The rest is review rules, applied in the same order every time.
 
-No CI runs the gate here yet. Until it does, run `kitchen/gate.py` from `kuma-djt/agent-skills` before pushing.
+The gate is `kitchen/gate.py` in `kuma-djt/agent-skills`, run at the commit `ci/kitchen.sh` pins, by the `pr-gate` job on every pull request.
 
 ## Hard stops
 
