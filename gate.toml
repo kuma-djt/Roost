@@ -11,7 +11,10 @@ autonomy = "drive"
 [checks]
 # The project's own checks, run in order by CI and by the pr-gate skill before a push.
 run = [
-  # No code yet. Add the build, test and lint commands with the first code, here and in CI.
+  # CI runs these too (.github/workflows/ci.yml).
+  "cargo fmt --check",
+  "cargo clippy --locked --all-targets -- -D warnings",
+  "cargo test --locked",
   "ci/kitchen.sh fetch && python3 .kitchen/kitchen/check.py .",
 ]
 
