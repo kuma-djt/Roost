@@ -29,6 +29,7 @@ const SHAPES = {
 const TURNS = new Set(["aircraft", "boat"]);
 
 let answer = null; // the last good answer from Roost
+let answeredAt = 0; // when it came, on the page's own clock
 let draft = null; // the settings being asked about, or null while looking at the view
 let open = "show"; // the question that is open
 let typed = null; // a node position being typed: { lat, lon } as text
@@ -39,17 +40,20 @@ let problem = ""; // why what a person last asked for was refused, shown until t
 
 // ---- Talking to Roost
 
+const PATIENCE = 3000; // ms; Roost answers within a second even when there is no news
+
 /** True when `answer` is new, false when something is wrong, null when a newer request took over. */
 async function ask(method, path, settings) {
   const turn = ++asked;
   waiting?.abort();
-  waiting = new AbortController();
+  const request = (waiting = new AbortController());
+  const late = setTimeout(() => request.abort(), PATIENCE);
   if (!path.includes("?after=")) problem = "";
   let reply, body;
   try {
     reply = await fetch(path, {
       method,
-      signal: waiting.signal,
+      signal: request.signal,
       headers: settings && { "Content-Type": "application/json" },
       body: settings && JSON.stringify(settings),
     });
@@ -58,7 +62,13 @@ async function ask(method, path, settings) {
     if (turn !== asked) return null;
     waiting = null;
     trouble("Roost has stopped answering. What you see is no longer up to date. Start Roost again on this machine.");
+    if (answer) {
+      answer = outdated();
+      draw();
+    }
     return false;
+  } finally {
+    clearTimeout(late);
   }
   if (turn !== asked) return null;
   waiting = null;
@@ -67,6 +77,7 @@ async function ask(method, path, settings) {
     return false;
   }
   answer = body;
+  answeredAt = performance.now();
   const said = problem ? [problem] : [];
   if (body.maps_problem) said.push(`Roost ${body.maps_problem}.`);
   if (body.refused.length) said.push(`The settings file was not used:\n${body.refused.join("\n")}\nIt is kept as it is until you press Show my view.`);
@@ -75,6 +86,16 @@ async function ask(method, path, settings) {
   if (never.length) said.push(`Nothing came from ${and(never)} before it ended. The terminal Pidgin was started from says why.`);
   trouble(said.join("\n"));
   return true;
+}
+
+/** The last answer once Roost has gone quiet: everything in it is as old as it is now, and none of it is live. */
+function outdated() {
+  const more = Math.round((performance.now() - answeredAt) / 1000);
+  answeredAt += more * 1000;
+  const old = (list) => list.map((one) => ({ ...one, age_s: one.age_s + more, quiet: true }));
+  const { tracks, sensors, feeds } = answer.view;
+  const view = { ...answer.view, tracks: old(tracks), sensors: old(sensors), feeds: feeds.map((f) => ({ ...f, hearing: false })) };
+  return { ...answer, view };
 }
 
 /** Ask for the view now, or with `after`, once there is something newer than that version. */
@@ -348,14 +369,16 @@ function drawSensor(picture, s, spot, scale, labels) {
   return { s, at, crosses, names };
 }
 
+/** Draw the map in `box`. Returns how many tracks are past its edges, which only faded ones can be when it fits them all. */
 function drawMap(box, labels) {
   const { center, radius_km: radius, tracks, sensors } = answer.view;
   const { width: w, height: h } = box.getBoundingClientRect();
-  if (!w || !h) return;
+  if (!w || !h) return 0;
   if (!center) {
     const follow = answer.settings.center.follow;
     const why = follow ? `${follow} has not been heard with a position yet, so the map has no middle.` : "Listening. Nothing with a position has been heard yet.";
-    return replace(box, el("p", {}, why));
+    replace(box, el("p", {}, why));
+    return 0;
   }
   const [cx, cy] = [w / 2, h / 2];
   const scale = (Math.min(w, h) / 2 - 30) / radius;
@@ -442,8 +465,18 @@ function drawMap(box, labels) {
   }
   const bar = el("div", { class: "bar" }, `${step} km`);
   bar.style.width = `${step * scale}px`; // set here, not as an attribute, which the page's own rules refuse
-  const notes = under.notes.map(([strong, rest]) => el("p", {}, el("strong", {}, strong), ` ${rest}`));
-  replace(box, under.canvas, picture, bar, el("div", { class: "credit" }, under.credit), ...(labels && notes.length ? [el("div", { class: "map-notes" }, ...notes)] : []));
+  replace(box, under.canvas, picture, bar, el("div", { class: "credit" }, under.credit));
+  if (labels && under.notes) sayAboutMap(under.notes);
+  return placed.filter(({ x, y }) => x < 0 || x > w || y < 0 || y > h).length;
+}
+
+/** Say what is wrong with the map above it, not on it, where the words would hide tracks. */
+function sayAboutMap(found) {
+  const notes = found.map(([strong, rest]) => el("p", {}, el("strong", {}, strong), ` ${rest}`));
+  if ($("map-notes").textContent === notes.map((n) => n.textContent).join("")) return;
+  $("map-notes").replaceChildren(...notes);
+  $("map-notes").hidden = !notes.length;
+  redraw(); // the map is another size now
 }
 
 const redraw = () => answer && draw();
@@ -537,7 +570,7 @@ function drawLook() {
     `${recording ? "hearing" : "Hearing"} ${count(feeds.filter((f) => f.hearing).length, "feed")}`,
     ...(missing.length ? [`not hearing ${and(missing)}`] : []),
   ].join(", ");
-  drawMap($("map"), true);
+  const off = drawMap($("map"), true);
   $("look").classList.toggle("unmeasured", !measured());
   drawRows(tracks.filter((t) => t.inside));
   drawSensors(sensors);
@@ -547,6 +580,7 @@ function drawLook() {
   const notes = [
     outside && `${count(outside, "track")} farther out than ${answer.settings.range_km} km.`,
     gone && `${count(gone, "track")} left off after an hour of silence.`,
+    off && answer.settings.range_km === "fit" && `${count(off, "faded track is", "faded tracks are")} off the map.`,
     lost && `${lost} heard with no position.`,
     nowhere && `${count(nowhere, "detection")} with nothing to place ${nowhere === 1 ? "it" : "them"} by.`,
     other && `${other} heard that ${other === 1 ? "is not a track" : "are not tracks"}.`,

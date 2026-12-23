@@ -40,3 +40,4 @@ jobs:
           cargo install --locked --git https://github.com/kuma-djt/pidgin --rev "$rev" --root "$RUNNER_TEMP/pidgin" --bin pidgin-adapt pidgin-adapters
       - run: cargo build --locked
       - run: python3 ci/live_check.py target/debug/roost "$RUNNER_TEMP/pidgin/bin/pidgin-adapt"
+      - run: python3 ci/page_check.py target/debug/roost

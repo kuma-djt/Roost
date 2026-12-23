@@ -74,7 +74,7 @@ const drawn = new WeakMap(); // the last picture in each box
 const next = new WeakMap(); // the look each box is about to be drawn with
 
 /**
- * The ground for one box: `{ canvas, credit, places, notes }`. `view` is the middle, the pixels in a
+ * The ground for one box: `{ canvas, credit, places, notes }`; `notes` is null until the ground is drawn. `view` is the middle, the pixels in a
  * kilometre and the box's size. `redraw` is called when more of the map has been read.
  */
 export function background(box, view, files, redraw) {
@@ -101,7 +101,7 @@ export function background(box, view, files, redraw) {
     next.set(box, look);
     const fits = last && ["scale", "w", "h"].every((k) => last.view[k] === view[k]);
     shift = fits ? moved(last.center, view) : null;
-    if (!shift) return { canvas: sea(view), places: [], notes: [], credit: "" };
+    if (!shift) return { canvas: sea(view), places: [], notes: null, credit: "" };
   } else if (!shift) {
     last = { key, look, view, center, ...paint(tiles, sources) };
     drawn.set(box, last);
@@ -170,7 +170,7 @@ function paint({ view, street, under, over }, files) {
 
   const notes = files.filter((f) => f.source.problem).map((f) => [`${f.name} was not used:`, `${f.source.problem}.`]);
   if (!street && files.every((f) => !f.source.waiting)) {
-    notes.unshift(["No detailed map for this area.", "This is the outline Roost comes with. Tracks and distances are still right."]);
+    notes.unshift(["No detailed map here.", "Tracks are still right."]);
   }
   const named = places(over.length ? over : under, at);
   return { canvas, notes, places: named, credit: over.length ? "© OpenStreetMap" : "Natural Earth" };
