@@ -112,7 +112,8 @@ class Browser:
             os.dup2(b, 4)
 
         flags = ["--remote-debugging-pipe", f"--user-data-dir={folder}/browser", "--no-first-run",
-                 "--window-size=1280,800", "--disable-background-networking", "--disable-component-update", *([] if window else ["--headless"]),
+                 "--window-size=1280,800", "--no-proxy-server",
+                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",  # Chromium calls home otherwise *([] if window else ["--headless"]),
                  *(["--no-sandbox"] if os.geteuid() == 0 else [])]
         self.process = start([program, *flags, "about:blank"], preexec_fn=pipes, close_fds=False,
                              stdout=subprocess.DEVNULL)
