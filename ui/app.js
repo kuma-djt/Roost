@@ -561,7 +561,7 @@ function drawSensors(sensors) {
 }
 
 function drawLook() {
-  const { tracks, sensors, feeds, no_position: lost, not_tracks: other, rejected } = answer.view;
+  const { tracks, sensors, feeds, no_position: lost, gone, not_tracks: other, rejected } = answer.view;
   const { show } = answer.settings;
   const missing = feeds.filter((f) => !f.hearing && show !== "all" && show.includes(f.feed)).map((f) => kind(f.feed).many);
   const { recording } = answer.source;
@@ -579,6 +579,7 @@ function drawLook() {
   const refused = rejected.reduce((n, r) => n + r.count, 0);
   const notes = [
     outside && `${count(outside, "track")} farther out than ${answer.settings.range_km} km.`,
+    gone && `${count(gone, "track")} left off after an hour of silence.`,
     off && answer.settings.range_km === "fit" && `${count(off, "faded track is", "faded tracks are")} off the map.`,
     lost && `${lost} heard with no position.`,
     nowhere && `${count(nowhere, "detection")} with nothing to place ${nowhere === 1 ? "it" : "them"} by.`,
