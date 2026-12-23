@@ -1,4 +1,5 @@
 /.kitchen/
 /target/
+/maps/
 /roost.json
 __pycache__/

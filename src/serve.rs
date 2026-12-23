@@ -1,5 +1,5 @@
-//! The page, on this machine only. Three things can be asked for: the page's own files, the view,
-//! and a change to the settings file. Nothing here can reach a feed or another machine.
+//! The page, on this machine only. Four things can be asked for: the page's own files, the view, a
+//! piece of a map file, and a change to the settings file. Nothing here can reach a feed or another machine.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::maps::Maps;
 use crate::read::Event;
 use crate::settings::{self, Settings};
 use crate::tracks::Tracks;
@@ -20,6 +21,9 @@ const MAX_HEAD: u64 = 16 * 1024;
 const FILES: &[(&str, &str, &[u8])] = &[
     ("/", "text/html; charset=utf-8", include_bytes!("../ui/index.html")),
     ("/app.js", "text/javascript; charset=utf-8", include_bytes!("../ui/app.js")),
+    ("/map.js", "text/javascript; charset=utf-8", include_bytes!("../ui/map.js")),
+    ("/pmtiles.js", "text/javascript; charset=utf-8", include_bytes!("../ui/pmtiles.js")),
+    ("/outline.pmtiles", "application/octet-stream", include_bytes!("../ui/outline.pmtiles")),
     ("/style.css", "text/css; charset=utf-8", include_bytes!("../ui/style.css")),
     ("/atkinson-400.woff2", "font/woff2", include_bytes!("../ui/atkinson-400.woff2")),
     ("/atkinson-700.woff2", "font/woff2", include_bytes!("../ui/atkinson-700.woff2")),
@@ -29,6 +33,7 @@ const FILES: &[(&str, &str, &[u8])] = &[
 /// A recording being played at the speed it was heard, and the settings that shape the view.
 pub struct Roost {
     path: PathBuf,
+    maps: Maps,
     state: Mutex<State>,
 }
 
@@ -61,21 +66,39 @@ impl Roost {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (None, Vec::new()),
             Err(e) => return Err(e),
         };
-        Ok(Roost { path, state: Mutex::new(State { events, played: 0, tracks: Tracks::default(), settings, refused }) })
+        Ok(Roost {
+            path,
+            maps: Maps::new("maps".into()),
+            state: Mutex::new(State { events, played: 0, tracks: Tracks::default(), settings, refused }),
+        })
+    }
+
+    /// Look for street maps in `folder` instead of `maps`.
+    pub fn maps_in(self, folder: PathBuf) -> Roost {
+        Roost { maps: Maps::new(folder), ..self }
     }
 
     /// Answer one request, `elapsed` after the recording started playing.
     pub fn answer(&self, method: &str, path: &str, body: &[u8], elapsed: Duration) -> Answer {
+        if method == "GET" && path.starts_with("/maps/") {
+            return match self.maps.piece(path) {
+                Ok(Some(body)) => Answer { status: "200 OK", content_type: "application/octet-stream", body },
+                Ok(None) => json("404 Not Found", &json!({"problems": ["no such map"]})),
+                Err(e) => {
+                    json("500 Internal Server Error", &json!({"problems": [format!("cannot read that map: {e}")]}))
+                }
+            };
+        }
         // A panic elsewhere must not take the display down with it.
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         match (method, path) {
             ("GET", "/api/view") => {
                 let settings = state.settings.clone().unwrap_or_default();
-                state.view(&settings, elapsed)
+                state.view(&settings, &self.maps, elapsed)
             }
             // A view of settings not saved yet: what the questions show beside them.
             ("POST", "/api/view") => match settings::parse(body) {
-                Ok(settings) => state.view(&settings, elapsed),
+                Ok(settings) => state.view(&settings, &self.maps, elapsed),
                 Err(problems) => refused(problems),
             },
             ("PUT", "/api/settings") => match settings::parse(body) {
@@ -83,7 +106,7 @@ impl Roost {
                     Ok(()) => {
                         state.settings = Some(settings.clone());
                         state.refused.clear();
-                        state.view(&settings, elapsed)
+                        state.view(&settings, &self.maps, elapsed)
                     }
                     Err(e) => json(
                         "500 Internal Server Error",
@@ -143,16 +166,22 @@ impl Roost {
 }
 
 impl State {
-    fn view(&mut self, settings: &Settings, elapsed: Duration) -> Answer {
+    fn view(&mut self, settings: &Settings, maps: &Maps, elapsed: Duration) -> Answer {
         let first_ms = self.events.first().map_or(0, |e| e.at_ms);
         let now_ms = first_ms + elapsed.as_millis() as u64;
         while let Some(event) = self.events.get(self.played).filter(|e| e.at_ms <= now_ms) {
             self.tracks.hear(event.at_ms, &event.heard);
             self.played += 1;
         }
+        let (maps, maps_problem) = match maps.list() {
+            Ok(files) => (files, None),
+            Err(e) => (Vec::new(), Some(format!("cannot read the maps folder: {e}"))),
+        };
         json(
             "200 OK",
             &json!({
+                "maps": maps,
+                "maps_problem": maps_problem,
                 "settings": settings.to_json(),
                 "answered": self.settings.is_some(),
                 "refused": self.refused,
