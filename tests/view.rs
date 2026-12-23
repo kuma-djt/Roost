@@ -239,7 +239,9 @@ fn a_detection_with_no_position_is_drawn_by_what_its_sensor_knows() {
         detection["bearing"]["azimuth_deg"] = json!(azimuth);
         detection["bearing"]["error"]["value_deg"] = json!(error);
         let settings = Settings { range: Range::Km(100.0), ..around(0.0, 0.0) };
-        let Mark::Between(ends) = view(&[line], &settings).sensors[0].drawn[0].mark else { panic!("a direction") };
+        let Mark::Between { ends, .. } = view(&[line], &settings).sensors[0].drawn[0].mark else {
+            panic!("a direction")
+        };
         ends
     };
     // From the middle of the map a direction keeps its bearing, four map reaches out.
@@ -249,11 +251,38 @@ fn a_detection_with_no_position_is_drawn_by_what_its_sensor_knows() {
         }
     }
     let circle = view(&[pidgin("sapient", "radar-range-only")], &Settings::default());
-    assert_eq!(circle.sensors[0].drawn[0].mark, Mark::AwayKm(1.5));
+    assert!(matches!(circle.sensors[0].drawn[0].mark, Mark::Away { km: 1.5, .. }));
     assert!(circle.radius_km >= 1.5, "a map that fits everything fits the circle");
     // A direction from an unnamed north is not one to draw, so what is left is the distance.
     let vague = view(&[pidgin("sapient", "radar-bearing-datum-unspecified")], &Settings::default());
-    assert_eq!(vague.sensors[0].drawn[0].mark, Mark::AwayKm(1.5));
+    assert!(matches!(vague.sensors[0].drawn[0].mark, Mark::Away { km: 1.5, .. }));
+}
+
+#[test]
+fn a_detection_stays_where_its_sensor_was_when_the_sensor_moves() {
+    let from = |fixture: &str, id: &str, lat: f64| {
+        let mut line = pidgin("sapient", fixture);
+        let e = &mut line["outcomes"][0]["envelope"];
+        e["identity"]["entity_id"] = json!(id);
+        e["detection"]["sensor"]["position"] = json!({"lat_deg": lat, "lon_deg": 0.0});
+        line
+    };
+    let lines = [
+        from("radar-bearing-only-true", "a", 0.0),
+        from("radar-range-only", "b", 0.0),
+        from("radar-range-only", "c", 1.0),
+    ];
+    let v = view(&lines, &around(0.0, 0.0));
+    let origins: Vec<f64> = v.sensors[0]
+        .drawn
+        .iter()
+        .map(|d| match d.mark {
+            Mark::Between { from, .. } | Mark::Away { from, .. } => from.range_km.round(),
+            Mark::At(_) => panic!("no position was sent"),
+        })
+        .collect();
+    // One degree of latitude is 111 km.
+    assert_eq!((v.sensors[0].at.unwrap().range_km.round(), origins), (111.0, vec![111.0, 0.0, 0.0]));
 }
 
 #[test]

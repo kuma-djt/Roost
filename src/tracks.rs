@@ -82,13 +82,15 @@ pub struct Label {
 #[derive(Debug, Clone, Copy)]
 enum Place {
     At(Point),
-    /// Only the way to it from the sensor, from true north.
+    /// Only the way to it, from true north, from where its sensor was then.
     Toward {
+        from: Point,
         azimuth_deg: f64,
         error_deg: f64,
     },
-    /// Only how far it is from the sensor.
+    /// Only how far it is from where its sensor was then.
     Away {
+        from: Point,
         km: f64,
     },
     Nowhere,
@@ -151,11 +153,17 @@ pub struct Spot {
 #[serde(rename_all = "snake_case")]
 pub enum Mark {
     At(Spot),
-    /// Off the map between these two ends of lines from the sensor, which are one line when the
-    /// source gave no error.
-    Between([Spot; 2]),
-    /// Somewhere on a circle this far around the sensor.
-    AwayKm(f64),
+    /// Off the map between the ends of two lines from where the sensor was, which are one line when
+    /// the source gave no error.
+    Between {
+        from: Spot,
+        ends: [Spot; 2],
+    },
+    /// Somewhere on a circle this far around where the sensor was.
+    Away {
+        from: Spot,
+        km: f64,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -270,7 +278,7 @@ impl Tracks {
             sensor.detections.remove(0);
         }
         let id = e.identity.entity_id.clone();
-        sensor.detections.push(Detected { id, at_ms, label: label(d), place: place(e, d) });
+        sensor.detections.push(Detected { id, at_ms, label: label(d), place: place(e, d, sensor.at) });
     }
 
     /// What `settings` shows at `now_ms`. Nothing more is coming from the feeds in `stopped`, so
@@ -302,7 +310,7 @@ impl Tracks {
             .flat_map(|(_, s, detections)| {
                 let detected = detections.iter().filter_map(|d| match d.place {
                     Place::At(at) => Some((at, 0.0)),
-                    Place::Away { km } => Some((s.at?, km)),
+                    Place::Away { from, km } => Some((from, km)),
                     Place::Toward { .. } | Place::Nowhere => None,
                 });
                 s.at.map(|at| (at, 0.0)).into_iter().chain(detected)
@@ -367,10 +375,10 @@ impl Tracks {
                 quiet: quiet(&s.feed, s.heard_ms),
                 count: detections.len(),
                 more: detections.len() == KEPT,
-                no_place: detections.iter().filter(|d| !placed(s, d)).count(),
+                no_place: detections.iter().filter(|d| matches!(d.place, Place::Nowhere)).count(),
                 drawn: center.map_or(Vec::new(), |center| {
                     let drawn =
-                        |d: &Detected| Some(Drawn { label: d.label.clone(), mark: mark(center, radius_km, s, d)? });
+                        |d: &Detected| Some(Drawn { label: d.label.clone(), mark: mark(center, radius_km, d)? });
                     detections.into_iter().filter_map(drawn).collect()
                 }),
             })
@@ -457,8 +465,8 @@ fn label(d: &Detection) -> Option<Label> {
 }
 
 /// Where the target is, or the best the source said about it. A direction counts only from true
-/// north: the map has no correction for any other.
-fn place(e: &Envelope, d: &Detection) -> Place {
+/// north: the map has no correction for any other. All but a position need the sensor's own, `from`.
+fn place(e: &Envelope, d: &Detection, from: Option<Point>) -> Place {
     let target = match &e.space {
         Tri::Present(space) => position(&space.position),
         Tri::Unknown | Tri::Absent => None,
@@ -466,39 +474,31 @@ fn place(e: &Envelope, d: &Detection) -> Place {
     if let Some(at) = target {
         return Place::At(at);
     }
+    let Some(from) = from else { return Place::Nowhere };
     match (&d.bearing, &d.range) {
         (Tri::Present(b), _) if present(&b.reference) == Some("true") => {
             let error_deg = match &b.error {
                 Tri::Present(e) => e.value_deg,
                 Tri::Unknown | Tri::Absent => 0.0,
             };
-            Place::Toward { azimuth_deg: b.azimuth_deg, error_deg }
+            Place::Toward { from, azimuth_deg: b.azimuth_deg, error_deg }
         }
-        (_, Tri::Present(r)) => Place::Away { km: r.value_m / 1000.0 },
+        (_, Tri::Present(r)) => Place::Away { from, km: r.value_m / 1000.0 },
         _ => Place::Nowhere,
     }
 }
 
-/// Whether there is anything to draw a detection by. All but a position need the sensor's own.
-fn placed(sensor: &Sensor, d: &Detected) -> bool {
-    match d.place {
-        Place::At(_) => true,
-        Place::Toward { .. } | Place::Away { .. } => sensor.at.is_some(),
-        Place::Nowhere => false,
-    }
-}
-
-fn mark(center: Point, radius_km: f64, sensor: &Sensor, d: &Detected) -> Option<Mark> {
+fn mark(center: Point, radius_km: f64, d: &Detected) -> Option<Mark> {
     match d.place {
         Place::At(at) => Some(spot(center, at)).filter(|s| s.range_km <= radius_km).map(Mark::At),
-        Place::Toward { azimuth_deg, error_deg } => {
-            let from = sensor.at?;
+        Place::Toward { from, azimuth_deg, error_deg } => {
             // Past every edge of the map, however wide the screen; never so far that it comes back round.
             let km = (range_bearing(center, from).0 + 4.0 * radius_km).min(8000.0);
             let end = |deg| spot(center, travel(from, deg, km));
-            Some(Mark::Between([end(azimuth_deg - error_deg), end(azimuth_deg + error_deg)]))
+            let ends = [end(azimuth_deg - error_deg), end(azimuth_deg + error_deg)];
+            Some(Mark::Between { from: spot(center, from), ends })
         }
-        Place::Away { km } => sensor.at.map(|_| Mark::AwayKm(km)),
+        Place::Away { from, km } => Some(Mark::Away { from: spot(center, from), km }),
         Place::Nowhere => None,
     }
 }

@@ -319,15 +319,16 @@ function drawSensor(picture, s, spot, scale, labels) {
     let by;
     if (mark.at) crosses.push((by = spot(mark.at)));
     else if (mark.between) {
-      const [a, b] = mark.between.map(spot);
-      group.append(svg("path", { class: "wedge", d: `M${a.x} ${a.y} L${at.x} ${at.y} L${b.x} ${b.y}` }));
-      const [x, y] = [(a.x + b.x) / 2 - at.x, (a.y + b.y) / 2 - at.y];
+      const [from, a, b] = [mark.between.from, ...mark.between.ends].map(spot);
+      group.append(svg("path", { class: "wedge", d: `M${a.x} ${a.y} L${from.x} ${from.y} L${b.x} ${b.y}` }));
+      const [x, y] = [(a.x + b.x) / 2 - from.x, (a.y + b.y) / 2 - from.y];
       const far = 110 / Math.hypot(x, y);
-      by = { x: at.x + x * far, y: at.y + y * far };
+      by = { x: from.x + x * far, y: from.y + y * far };
     } else {
-      const r = mark.away_km * scale;
-      group.append(svg("circle", { class: "away", cx: at.x, cy: at.y, r }));
-      by = { x: at.x, y: at.y + r };
+      const from = spot(mark.away.from);
+      const r = mark.away.km * scale;
+      group.append(svg("circle", { class: "away", cx: from.x, cy: from.y, r }));
+      by = { x: from.x, y: from.y + r };
     }
     if (label) names.push({ name: labelOf(label), at: by });
   }
