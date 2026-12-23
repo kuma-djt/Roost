@@ -30,31 +30,40 @@ let open = "show"; // the question that is open
 let typed = null; // a node position being typed: { lat, lon } as text
 let picked = null; // the track picked on the map or in the list
 let asked = 0; // counts requests, so a slow answer never overwrites a newer one
-let saving = false; // no refresh goes out while settings are being saved, or it would hide the reply
+let waiting = null; // stops the request still unanswered, when a newer one replaces it
+let problem = ""; // why what a person last asked for was refused, shown until they ask for something else
 
 // ---- Talking to Roost
 
+/** True when `answer` is new, false when something is wrong, null when a newer request took over. */
 async function ask(method, path, settings) {
   const turn = ++asked;
+  waiting?.abort();
+  waiting = new AbortController();
+  if (!path.includes("?after=")) problem = "";
   let reply, body;
   try {
     reply = await fetch(path, {
       method,
+      signal: waiting.signal,
       headers: settings && { "Content-Type": "application/json" },
       body: settings && JSON.stringify(settings),
     });
     body = await reply.json();
   } catch {
+    if (turn !== asked) return null;
+    waiting = null;
     trouble("Roost has stopped answering. What you see is no longer up to date. Start Roost again on this machine.");
     return false;
   }
-  if (turn !== asked) return false;
+  if (turn !== asked) return null;
+  waiting = null;
   if (!reply.ok) {
-    trouble(body.problems.join("\n"));
+    trouble((problem = body.problems.join("\n")));
     return false;
   }
   answer = body;
-  const said = [];
+  const said = problem ? [problem] : [];
   if (body.refused.length) said.push(`The settings file was not used:\n${body.refused.join("\n")}\nIt is kept as it is until you press Show my view.`);
   const { stopped, never_heard: never } = body.source.live ?? { stopped: [], never_heard: [] };
   if (stopped.length) said.push(`Pidgin has stopped sending ${and(stopped.map((f) => kind(f).many))}. What you see of them is no longer up to date.`);
@@ -63,14 +72,20 @@ async function ask(method, path, settings) {
   return true;
 }
 
-const refresh = () => (draft ? ask("POST", "/api/view", draft) : ask("GET", "/api/view"));
+/** Ask for the view now, or with `after`, once there is something newer than that version. */
+const refresh = (after = "") => (draft ? ask("POST", `/api/view${after}`, draft) : ask("GET", `/api/view${after}`));
 
-async function tick() {
-  if (!saving && (await refresh())) {
+async function follow() {
+  // What a person just asked for is answered first.
+  const got = waiting ? null : await refresh(answer ? `?after=${answer.version}` : "");
+  const began = performance.now();
+  if (got) {
     if (!draft && !answer.answered) startAsking();
     draw();
   }
-  setTimeout(tick, 1000);
+  // Ten times a second at most, and slower where drawing is slow, so taps are still answered.
+  const rest = Math.max(100, 3 * (performance.now() - began));
+  setTimeout(follow, got === false ? 1000 : rest);
 }
 
 function trouble(text) {
@@ -350,16 +365,62 @@ function pick(id) {
 
 const STATES = { unknown: "not known", absent: "not sent", withheld: "held back" };
 
-function row(t) {
+const rows = new Map(); // each track's row, kept so that only what differs is changed
+
+function put(node, words, look) {
+  if (node.textContent !== words) node.textContent = words;
+  if (node.className !== look) node.className = look;
+}
+
+function makeRow(t) {
+  const icon = svg("svg", { width: 24, height: 24, viewBox: "-12 -12 24 24", "aria-hidden": true }, symbol({ ...t, course_deg: 0 }));
+  const name = el("span");
+  const button = el("button", { class: "row-button", title: `${kind(t.feed).one}, ${t.id}`, onclick: () => pick(t.id) }, icon, name);
+  const cells = Array.from({ length: 4 }, () => el("td"));
+  return { feed: t.feed, line: el("tr", {}, el("th", { scope: "row" }, button), ...cells), button, icon, name, cells };
+}
+
+function fillRow({ line, button, icon, name, cells }, t) {
   const height = typeof t.height === "string" ? STATES[t.height] : `${Math.round(t.height.known.value_m).toLocaleString("en")} m ${t.height.known.reference ?? ""}`;
-  const cell = (words, soft, name = "") => el("td", { class: `${name}${soft ? " soft" : ""}` }, words);
-  const icon = svg("svg", { width: 24, height: 24, viewBox: "-12 -12 24 24", "aria-hidden": true, class: t.quiet ? "quiet" : "" }, symbol({ ...t, course_deg: 0 }));
-  return el("tr", { class: t.id === picked ? "picked" : "" },
-    el("th", { scope: "row" }, el("button", { class: "row-button", "data-key": t.id, "aria-pressed": t.id === picked, title: `${kind(t.feed).one}, ${t.id}`, onclick: () => pick(t.id) }, icon, el("span", {}, nameOf(t)))),
-    cell(t.range_km === null ? "–" : km(t.range_km), false),
-    cell(t.bearing_deg === null ? "–" : `${String(Math.round(t.bearing_deg) % 360).padStart(3, "0")}°`, false),
-    cell(height, typeof t.height === "string", "height"),
-    cell(age(t.age_s), t.quiet));
+  const on = t.id === picked;
+  if ((line.className === "picked") !== on) line.className = on ? "picked" : "";
+  button.ariaPressed = on;
+  if (icon.classList.contains("quiet") !== t.quiet) icon.classList.toggle("quiet", t.quiet);
+  put(name, nameOf(t), "");
+  put(cells[0], t.range_km === null ? "–" : km(t.range_km), "");
+  put(cells[1], t.bearing_deg === null ? "–" : `${String(Math.round(t.bearing_deg) % 360).padStart(3, "0")}°`, "");
+  put(cells[2], height, typeof t.height === "string" ? "height soft" : "height");
+  put(cells[3], age(t.age_s), t.quiet ? "soft" : "");
+}
+
+function drawRows(tracks) {
+  const body = $("rows");
+  const focused = body.contains(document.activeElement) && document.activeElement;
+  const gone = new Set(rows.keys());
+  let next = body.firstChild; // the row that is where the next track's row belongs
+  for (const t of tracks) {
+    gone.delete(t.id);
+    let row = rows.get(t.id);
+    if (row?.feed !== t.feed) {
+      if (next === row?.line) next = next?.nextSibling;
+      row?.line.remove();
+      rows.set(t.id, (row = makeRow(t)));
+    }
+    fillRow(row, t);
+    if (next && next !== row.line && next.nextSibling === row.line) {
+      // The one in the way moved down the list. Taking it out saves moving everyone it passed.
+      next.remove();
+      next = row.line;
+    }
+    if (next === row.line) next = next.nextSibling;
+    else body.insertBefore(row.line, next);
+  }
+  for (const id of gone) {
+    rows.get(id).line.remove();
+    rows.delete(id);
+  }
+  // A row that moved lost the keyboard's place in it.
+  if (focused && focused.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
 }
 
 function drawLook() {
@@ -373,7 +434,7 @@ function drawLook() {
     ...(missing.length ? [`not hearing ${and(missing)}`] : []),
   ].join(", ");
   drawMap($("map"), true);
-  replace($("rows"), ...tracks.filter((t) => t.inside).map(row));
+  drawRows(tracks.filter((t) => t.inside));
   const outside = tracks.filter((t) => !t.inside).length;
   const refused = rejected.reduce((n, r) => n + r.count, 0);
   const notes = [
@@ -413,10 +474,7 @@ $("show-view").addEventListener("click", async () => {
     $("typed-help").scrollIntoView({ block: "nearest" });
     return;
   }
-  saving = true;
-  const saved = await ask("PUT", "/api/settings", draft);
-  saving = false;
-  if (saved) {
+  if (await ask("PUT", "/api/settings", draft)) {
     draft = null;
     draw();
   }
@@ -432,4 +490,4 @@ function night(on) {
 $("night").addEventListener("click", () => night(!document.documentElement.classList.contains("night")));
 night(matchMedia("(prefers-color-scheme: dark)").matches);
 addEventListener("resize", () => answer && draw());
-tick();
+follow();

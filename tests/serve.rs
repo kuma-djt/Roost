@@ -2,11 +2,12 @@ mod common;
 
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use common::read;
-use roost::serve::{Roost, is_pipe, listen};
+use roost::serve::{Roost, is_pipe, listen, now_ms};
 use roost::settings::{Settings, parse};
 use serde_json::{Value, json};
 
@@ -22,6 +23,23 @@ fn path(test: &str) -> PathBuf {
 fn ask(roost: &Roost, method: &str, path: &str, body: &str, s: u64) -> (&'static str, Value) {
     let a = roost.answer(method, path, body.as_bytes(), s * 1000);
     (a.status, serde_json::from_slice(&a.body).unwrap())
+}
+
+/// The demo, playing from now, answering on a port of its own.
+fn served(test: &str) -> SocketAddr {
+    let listener = listen(0).unwrap();
+    let at = listener.local_addr().unwrap();
+    let roost = Roost::recording(read(DEMO), path(test), now_ms()).unwrap();
+    std::thread::spawn(move || roost.serve(&listener));
+    at
+}
+
+fn wire(at: SocketAddr, request: String) -> String {
+    let mut stream = TcpStream::connect(at).unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer
 }
 
 fn names(v: &Value, keep: impl Fn(&Value) -> bool) -> Vec<&str> {
@@ -52,7 +70,8 @@ fn a_saved_file_gives_a_second_node_the_same_view() {
     assert_eq!((status, &saved["answered"]), ("200 OK", &json!(true)));
     fs::copy(&first, &second).unwrap();
     let other = Roost::recording(read(DEMO), second.clone(), 0).unwrap();
-    assert_eq!(ask(&other, "GET", "/api/view", "", 5).1, saved);
+    let there = ask(&other, "GET", "/api/view", "", 5).1;
+    assert_eq!((&there["view"], &there["settings"]), (&saved["view"], &saved["settings"]));
     fs::remove_file(first).unwrap();
     fs::remove_file(second).unwrap();
 }
@@ -86,17 +105,9 @@ fn a_bad_file_on_disk_is_said_and_kept() {
 
 #[test]
 fn only_this_machine_is_answered() {
-    let listener = listen(0).unwrap();
-    let at = listener.local_addr().unwrap();
+    let at = served("wire");
     assert_eq!(at.ip(), Ipv4Addr::LOCALHOST);
-    std::thread::spawn(move || Roost::recording(read(DEMO), path("wire"), 0).unwrap().serve(&listener));
-    let send = |request: String| {
-        let mut stream = TcpStream::connect(at).unwrap();
-        stream.write_all(request.as_bytes()).unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        answer
-    };
+    let send = |request| wire(at, request);
     let port = at.port();
     let page = send(format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"));
     assert!(page.starts_with("HTTP/1.1 200 OK") && page.contains("default-src 'self'"));
@@ -117,4 +128,35 @@ fn only_this_machine_is_answered() {
 fn a_recording_given_as_a_live_feed_is_refused() {
     let why = is_pipe("examples/demo.jsonl".as_ref()).unwrap_err().to_string();
     assert!(why.contains("leave out --live"), "{why}");
+}
+
+#[test]
+fn a_page_waiting_for_news_hears_a_change_at_once_and_otherwise_in_a_second() {
+    let file = path("news");
+    let at = served("news");
+    let view = move |after: String| {
+        let answer = wire(at, format!("GET /api/view{after} HTTP/1.1\r\nHost: localhost:{}\r\n\r\n", at.port()));
+        serde_json::from_str::<Value>(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    let began = Instant::now();
+    let version = view(String::new())["version"].as_u64().unwrap();
+    assert!(version > 0);
+    view(format!("?after={}", version - 1));
+    assert!(began.elapsed() < Duration::from_millis(500), "old news is answered at once");
+
+    // The demo's next record is 10 s in, so nothing changes by itself.
+    let began = Instant::now();
+    assert_eq!(view(format!("?after={version}"))["version"], version);
+    assert!((Duration::from_millis(900)..Duration::from_secs(2)).contains(&began.elapsed()));
+
+    let began = Instant::now();
+    let waiting = std::thread::spawn(move || view(format!("?after={version}")));
+    std::thread::sleep(Duration::from_millis(100));
+    let body = Settings::default().to_json().to_string();
+    let head =
+        format!("Host: localhost:{}\r\nContent-Type: application/json\r\nContent-Length: {}", at.port(), body.len());
+    wire(at, format!("PUT /api/settings HTTP/1.1\r\n{head}\r\n\r\n{body}"));
+    assert_eq!(waiting.join().unwrap()["answered"], true);
+    assert!(began.elapsed() < Duration::from_millis(700), "{:?}", began.elapsed());
+    fs::remove_file(file).unwrap();
 }
