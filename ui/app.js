@@ -14,6 +14,9 @@ const KINDS = {
   klv: { one: "Video drone", many: "video drones", shape: "drone" },
   meshcore: { one: "Mesh node", many: "mesh nodes", shape: "node" },
   cot: { one: "TAK track", many: "TAK tracks", shape: "other" },
+  remoteid: { one: "Remote ID drone", many: "Remote ID drones", shape: "drone" },
+  cat048: { many: "radar detections" },
+  sapient: { many: "sensor detections" },
 };
 const kind = (feed) => KINDS[feed] ?? { one: feed, many: feed, shape: "other" };
 const SHAPES = {
@@ -29,7 +32,7 @@ let answer = null; // the last good answer from Roost
 let draft = null; // the settings being asked about, or null while looking at the view
 let open = "show"; // the question that is open
 let typed = null; // a node position being typed: { lat, lon } as text
-let picked = null; // the track picked on the map or in the list
+let picked = null; // the track or sensor picked on the map or in the list
 let asked = 0; // counts requests, so a slow answer never overwrites a newer one
 let waiting = null; // stops the request still unanswered, when a newer one replaces it
 let problem = ""; // why what a person last asked for was refused, shown until they ask for something else
@@ -122,8 +125,15 @@ function replace(parent, ...children) {
 }
 
 const nameOf = (t) => t.name ?? `${kind(t.feed).one} ${t.native_id}`;
+/** Pidgin's ID for a sensor, without the feed's name, and a long one cut to what tells two apart. */
+const sensorName = (s) => {
+  const id = s.id.replace(`${s.feed}:`, "");
+  return `${s.radar ? "Radar" : "Sensor"} ${/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id) ? id.slice(0, 8) : id}`;
+};
+const labelOf = ({ text, confidence }) => (confidence === null ? text : `${text}, ${Math.round(confidence * 100)}%`);
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const km = (n) => (n < 100 ? n.toFixed(1) : n.toFixed(0)) + " km";
+const degrees = (n) => `${String(Math.round(n) % 360).padStart(3, "0")}°`;
 const age = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s` : `${Math.floor(s / 3600)} h`);
 /** Whether range and bearing are from somewhere a person chose, not from the middle of whatever is heard. */
 const measured = () => answer.settings.center !== "middle";
@@ -171,16 +181,18 @@ const questions = {
     text: "What do you want to see?",
     choices() {
       const every = answer.view.feeds;
+      const sum = (what) => every.reduce((n, f) => n + f[what], 0);
+      const heard = ({ tracks, sensors }) => and([...(tracks || !sensors ? [count(tracks, "track")] : []), ...(sensors ? [count(sensors, "sensor")] : [])]);
       const toggle = (feed) => {
         const now = draft.show === "all" ? [] : draft.show;
         const next = every.map((f) => f.feed).filter((f) => now.includes(f) !== (f === feed));
         set({ show: next.length ? next : "all" });
       };
       return [
-        choice("all", "Everything", count(every.reduce((n, f) => n + f.tracks, 0), "track"), draft.show === "all", () => set({ show: "all" })),
+        choice("all", "Everything", heard({ tracks: sum("tracks"), sensors: sum("sensors") }), draft.show === "all", () => set({ show: "all" })),
         ...every.map((f) => {
           const many = kind(f.feed).many;
-          const detail = f.hearing ? count(f.tracks, "track") : "not heard now";
+          const detail = f.hearing ? heard(f) : "not heard now";
           return choice(f.feed, many[0].toUpperCase() + many.slice(1), detail, draft.show !== "all" && draft.show.includes(f.feed), () => toggle(f.feed));
         }),
       ];
@@ -190,9 +202,11 @@ const questions = {
     text: "How far out do you want to see?",
     choices() {
       // Round distances, up to the first that holds everything heard.
-      const far = answer.view.tracks.map((t) => t.range_km ?? 0);
+      const { tracks, sensed_km } = answer.view;
+      const far = tracks.map((t) => t.range_km ?? 0);
+      const farthest = Math.max(sensed_km, ...far);
       const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500];
-      const last = steps.findIndex((s) => s >= Math.max(0, ...far));
+      const last = steps.findIndex((s) => s >= farthest);
       const end = last < 0 ? steps.length : Math.max(last + 1, 3);
       const offer = new Set(steps.slice(end - 3, end));
       if (draft.range_km !== "fit") offer.add(draft.range_km);
@@ -290,8 +304,52 @@ function symbol(track) {
   return svg("path", { class: "sym", d: SHAPES[shape], transform: `rotate(${TURNS.has(shape) ? (track.course_deg ?? 0) : 0})` });
 }
 
+const sensorSymbol = () => [
+  svg("circle", { class: "sym", r: 2.6, cy: 5 }),
+  svg("path", { class: "cross", d: "M-5 0 A7 7 0 0 1 5 0 M-9 -4 A12.5 12.5 0 0 1 9 -4" }),
+];
+
+/** Draw a sensor and what it sensed: a cross where something is, a wedge the way it is, a circle as far
+    as it is. Returns where the crosses are, and the names to write with where each belongs. */
+function drawSensor(picture, s, spot, scale, labels) {
+  const at = s.at && spot(s.at);
+  const [crosses, names] = [[], []];
+  const group = svg("g", { class: `sensor${s.quiet ? " quiet" : ""}` });
+  for (const { label, mark } of s.drawn) {
+    let by;
+    if (mark.at) crosses.push((by = spot(mark.at)));
+    else if (mark.between) {
+      const [from, a, b] = [mark.between.from, ...mark.between.ends].map(spot);
+      group.append(svg("path", { class: "wedge", d: `M${a.x} ${a.y} L${from.x} ${from.y} L${b.x} ${b.y}` }));
+      const [x, y] = [(a.x + b.x) / 2 - from.x, (a.y + b.y) / 2 - from.y];
+      const far = 110 / Math.hypot(x, y);
+      by = { x: from.x + x * far, y: from.y + y * far };
+    } else {
+      const from = spot(mark.away.from);
+      const r = mark.away.km * scale;
+      group.append(svg("circle", { class: "away", cx: from.x, cy: from.y, r }));
+      by = { x: from.x, y: from.y + r };
+    }
+    if (label) names.push({ name: labelOf(label), at: by });
+  }
+  if (labels && at && s.id === picked) {
+    group.append(svg("path", { class: "tie", d: crosses.map(({ x, y }) => `M${at.x} ${at.y} L${x} ${y}`).join("") }));
+  }
+  const d = crosses.map(({ x, y }) => `M${x - 5} ${y - 5} l10 10 m0 -10 l-10 10`).join("");
+  group.append(svg("path", { class: "cross under", d }), svg("path", { class: "cross", d }));
+  if (at) {
+    const mast = svg("g", { class: "mast", transform: `translate(${at.x} ${at.y})` }, ...sensorSymbol());
+    if (labels && s.id === picked) mast.append(svg("circle", { class: "picked-ring", r: 21 }));
+    mast.append(svg("circle", { r: 22, fill: "transparent" }));
+    mast.addEventListener("click", () => pick(s.id));
+    group.append(mast);
+  }
+  picture.append(group);
+  return { s, at, crosses, names };
+}
+
 function drawMap(box, labels) {
-  const { center, radius_km: radius, tracks } = answer.view;
+  const { center, radius_km: radius, tracks, sensors } = answer.view;
   const { width: w, height: h } = box.getBoundingClientRect();
   if (!w || !h) return;
   if (!center) {
@@ -302,9 +360,10 @@ function drawMap(box, labels) {
   const [cx, cy] = [w / 2, h / 2];
   const scale = (Math.min(w, h) / 2 - 30) / radius;
   const text = (x, y, words, more = {}) => svg("text", { x, y, ...more }, words);
-  const picture = svg("svg", { role: "img", "aria-label": "Map of the tracks, north up. The list beside it has the same tracks." });
+  const picture = svg("svg", { role: "img", "aria-label": "Map of the tracks, north up. The list beside it has the same tracks, and the sensors." });
   const taken = []; // boxes already drawn on, so names never cover each other
-  const free = (b) => taken.every((t) => b.x + b.w < t.x || t.x + t.w < b.x || b.y + b.h < t.y || t.y + t.h < b.y);
+  const apart = (a, b) => a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y;
+  const free = (b) => taken.every((t) => apart(b, t));
   const under = background(box, { center, scale, w, h, night: isNight() }, answer.maps, redraw);
   const step = rings(radius)[0];
   if (measured()) {
@@ -322,10 +381,12 @@ function drawMap(box, labels) {
   }
   taken.push({ x: 0, y: h - 48, w: step * scale + 24, h: 48 }, { x: w - 130, y: h - 26, w: 130, h: 26 });
 
-  const placed = tracks.filter((t) => t.inside).map((t) => {
-    const a = (t.bearing_deg * Math.PI) / 180;
-    return { t, x: cx + t.range_km * scale * Math.sin(a), y: cy - t.range_km * scale * Math.cos(a) };
-  });
+  const spot = ({ range_km, bearing_deg }) => {
+    const a = (bearing_deg * Math.PI) / 180;
+    return { x: cx + range_km * scale * Math.sin(a), y: cy - range_km * scale * Math.cos(a) };
+  };
+  const sensed = sensors.filter((s) => s.drawn.length || s.at).map((s) => drawSensor(picture, s, spot, scale, labels));
+  const placed = tracks.filter((t) => t.inside).map((t) => ({ t, ...spot(t) }));
   for (const { x, y } of placed) taken.push({ x: x - 9, y: y - 9, w: 18, h: 18 });
   for (const { t, x, y } of placed) {
     const group = svg("g", { class: `track${t.quiet ? " quiet" : ""}`, transform: `translate(${x} ${y})` });
@@ -340,24 +401,37 @@ function drawMap(box, labels) {
     picture.append(group);
   }
   if (labels) {
-    // The picked track's name goes first, so it always has room.
-    for (const { t, x, y } of placed.sort((a, b) => (b.t.id === picked) - (a.t.id === picked))) {
-      const name = nameOf(t);
-      const gap = t.id === picked ? 26 : 16;
+    for (const { s, at } of sensed) if (at) taken.push({ x: at.x - 11, y: at.y - 11, w: 22, h: 22 });
+    const crosses = sensed.flatMap((s) => s.crosses).map(({ x, y }) => ({ x: x - 6, y: y - 6, w: 12, h: 12 }));
+    /** Write a name beside a place, clear of the crosses: a detection's always, the others' if it can be. What finds no room is left out. */
+    const label = (name, { x, y }, gap, east = false, look = "") => {
       const long = name.length * 9.5 + 4;
       const [right, left, below, above] = [
         { x: x + gap, y: y - 9 }, { x: x - gap - long, y: y - 9, anchor: "end" },
         { x: x - long / 2, y: y + gap - 4, anchor: "middle" }, { x: x - long / 2, y: y - gap - 16, anchor: "middle" },
       ].map((s) => ({ ...s, w: long, h: 18 }));
-      const east = t.course_deg > 45 && t.course_deg < 135; // its course line runs to the right
-      const spot = (east ? [below, above, left, right] : [right, left, below, above]).find(
+      const open = (east ? [below, above, left, right] : [right, left, below, above]).filter(
         (s) => s.x > 0 && s.x + long < w && s.y > 0 && s.y + 18 < h && free(s),
       );
-      if (!spot) continue; // the list still names it
+      const spot = open.find((s) => crosses.every((c) => apart(s, c))) ?? (look ? null : open[0]);
+      if (!spot) return;
       taken.push(spot);
       const at = spot.x + { end: long, middle: long / 2 }[spot.anchor] || spot.x;
-      picture.append(text(at, spot.y + 14, name, { "text-anchor": spot.anchor ?? "start" }));
+      picture.append(text(at, spot.y + 14, name, { class: look, "text-anchor": spot.anchor ?? "start" }));
+    };
+    // The picked one's name goes first, so it always has room; then tracks, sensors and what they sensed.
+    const names = [
+      ...placed.map(({ t, x, y }) => ({ id: t.id, name: nameOf(t), at: { x, y }, east: t.course_deg > 45 && t.course_deg < 135 })),
+      ...sensed.filter((s) => s.at).map(({ s, at }) => ({ id: s.id, name: sensorName(s), at })),
+    ];
+    for (const n of names.sort((a, b) => (b.id === picked) - (a.id === picked))) label(n.name, n.at, n.id === picked ? 26 : 16, n.east);
+    const said = []; // a thing reported again and again in one place is named once
+    for (const { name, at } of sensed.flatMap((s) => s.names)) {
+      if (said.some((o) => o.name === name && Math.hypot(o.at.x - at.x, o.at.y - at.y) < 60)) continue;
+      said.push({ name, at });
+      label(name, at, 11, false, "sensed-name");
     }
+    taken.push(...crosses);
   }
   for (const { name, x, y } of under.places) {
     const long = name.length * 8 + 4;
@@ -406,7 +480,7 @@ function fillRow({ line, button, icon, name, cells }, t) {
   if (icon.classList.contains("quiet") !== t.quiet) icon.classList.toggle("quiet", t.quiet);
   put(name, nameOf(t), "");
   put(cells[0], t.range_km === null ? "–" : km(t.range_km), "from-here");
-  put(cells[1], t.bearing_deg === null ? "–" : `${String(Math.round(t.bearing_deg) % 360).padStart(3, "0")}°`, "from-here");
+  put(cells[1], t.bearing_deg === null ? "–" : degrees(t.bearing_deg), "from-here");
   put(cells[2], height, typeof t.height === "string" ? "height soft" : "height");
   put(cells[3], age(t.age_s), t.quiet ? "soft" : "");
 }
@@ -441,8 +515,20 @@ function drawRows(tracks) {
   if (focused && focused.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
 }
 
+function drawSensors(sensors) {
+  replace($("sensors"), ...sensors.map((s) => {
+    const on = s.id === picked;
+    const icon = svg("svg", { class: s.quiet ? "quiet" : "", width: 24, height: 24, viewBox: "-12 -12 24 24", "aria-hidden": true }, ...sensorSymbol());
+    const button = el("button", { class: "row-button", "data-key": s.id, "aria-pressed": on, title: s.id, onclick: () => pick(s.id) }, icon, el("span", {}, sensorName(s)));
+    return el("tr", { class: on ? "picked" : "" }, el("th", { scope: "row" }, button),
+      el("td", { class: "from-here" }, s.at ? km(s.at.range_km) : "–"), el("td", { class: "from-here" }, s.at ? degrees(s.at.bearing_deg) : "–"),
+      el("td", {}, `${s.count}${s.more ? "+" : ""}`), el("td", { class: s.quiet ? "soft" : "" }, age(s.age_s)));
+  }));
+  $("sensing").hidden = !sensors.length;
+}
+
 function drawLook() {
-  const { tracks, feeds, no_position: lost, not_tracks: other, rejected } = answer.view;
+  const { tracks, sensors, feeds, no_position: lost, not_tracks: other, rejected } = answer.view;
   const { show } = answer.settings;
   const missing = feeds.filter((f) => !f.hearing && show !== "all" && show.includes(f.feed)).map((f) => kind(f.feed).many);
   const { recording } = answer.source;
@@ -454,11 +540,14 @@ function drawLook() {
   drawMap($("map"), true);
   $("look").classList.toggle("unmeasured", !measured());
   drawRows(tracks.filter((t) => t.inside));
+  drawSensors(sensors);
   const outside = tracks.filter((t) => !t.inside).length;
+  const nowhere = sensors.reduce((n, s) => n + s.no_place, 0);
   const refused = rejected.reduce((n, r) => n + r.count, 0);
   const notes = [
     outside && `${count(outside, "track")} farther out than ${answer.settings.range_km} km.`,
     lost && `${lost} heard with no position.`,
+    nowhere && `${count(nowhere, "detection")} with nothing to place ${nowhere === 1 ? "it" : "them"} by.`,
     other && `${other} heard that ${other === 1 ? "is not a track" : "are not tracks"}.`,
     refused && `${count(refused, "message")} rejected.`,
   ].filter(Boolean);

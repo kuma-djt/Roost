@@ -34,12 +34,15 @@ roost --registry registry.json \
 
 `context.json` holds the marking Pidgin puts on what it hears; [examples/context.fictional.json](examples/context.fictional.json) is a made-up one.
 
+A radar (`cat048`) never says where it stands. Give its place under `sensor_sites` in `context.json`, as [Pidgin's adapters README](https://github.com/kuma-djt/pidgin/blob/main/adapters/README.md#running-it) shows, or its detections are counted and not drawn.
+
 To restart one feed without restarting Roost, use a named pipe: `mkfifo ais.pipe`, give Roost `--live ais.pipe`, and run `pidgin-adapt ... > ais.pipe`. When a `pidgin-adapt` stops, the page says which feed has gone and fades its tracks; when another opens the pipe and sends, they come back.
 
 ## What it does with what it hears
 
 - **Fading goes by position.** "Last heard" is the time since a track's last position. A later message without one does not make an old position look fresh.
 - **Missing is said, never guessed.** A height is a number with its reference, or "not sent", "not known" or "held back". A track with no position is counted under the list, not drawn.
+- **A detection is not a track.** What a radar or a SAPIENT sensor reports is drawn by what the report knows: a cross where something is, a wedge when only its direction is known (running off the map, because the distance is not known), a dashed circle when only its distance is. Each sensor has one row under the tracks with how many it has reported lately; tap it to see which are its own. The words beside a cross are the source's.
 - **Nothing is dropped quietly.** What Pidgin rejected, and any record Pidgin's checks refuse here, is counted with its reason under "See why".
 - **Colour never says friend or foe.** Kinds differ by shape.
 - **The map comes from this node.** A world outline is built in, and a street map file for your area goes over it once you copy one on: [docs/maps.md](docs/maps.md).
@@ -53,6 +56,8 @@ The choices are kept in one file: [docs/settings.md](docs/settings.md).
 - **Markings are not shown.** Roost checks each record's releasability marking but does not put it on the screen.
 - **Names are found by guessing which field holds one** (`shipname`, `name`, `flight`, `callsign`), because Pidgin does not declare a name.
 - **Ages trust the clock.** "Last heard" compares the arrival time Pidgin wrote with the clock now. A Pi with no clock battery shows everything as old when its clock is first set, until each track is heard again. If the clock is set back, a silent track looks fresh for as long as the step.
+- **Detections are counted by report.** A radar that gives every report a new ID counts one thing again on every sweep, and leaves a trail of crosses behind it if it moves. They go once they are older than the fading time. Roost keeps the newest 500 from each sensor, and shows a full count as `500+`.
+- **On a small screen names can cover crosses.** Tracks' and sensors' names come first when there is no clear room.
 - **Silent tracks stay listed.** A faded track is never removed while Roost runs, so a long watch builds up a long list.
 - **Ordinary drone traffic counts as rejected.** Pidgin reads only a drone's position messages; the rest are in the count under the list.
 - **Two receivers on one feed count as one.** The page says a feed has stopped only when both have.

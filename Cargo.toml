@@ -9,7 +9,7 @@ rust-version = "1.85"
 
 [dependencies]
 # Pidgin's own record checks, so Roost and Pidgin can't disagree about what a record means.
-pidgin-core = { git = "https://github.com/kuma-djt/pidgin", rev = "e6c82049f01318075d309ddeec64138506997598" }
+pidgin-core = { git = "https://github.com/kuma-djt/pidgin", rev = "5e754c5286debdc0f87cd016a6e56b12785506dd" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

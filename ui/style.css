@@ -111,12 +111,21 @@ tr.picked > * { background: var(--tint); }
 .row-button .quiet .sym { fill: var(--panel); }
 .course { stroke: var(--ink); stroke-width: 1.6; }
 .quiet .course { stroke-dasharray: 3 3; }
+.cross { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; }
+.cross.under { stroke: var(--land); stroke-width: 6; }
+.wedge { fill: var(--ink); fill-opacity: 0.13; stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.away { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.tie { fill: none; stroke: var(--mark); stroke-width: 1; stroke-opacity: 0.55; }
+.quiet .cross:not(.under), .quiet .wedge, .quiet .away { stroke-opacity: 0.45; }
+.mast { cursor: pointer; }
+#sensing { margin-top: 16px; }
 .ring { fill: none; stroke: var(--line); stroke-width: 1.4; }
 .here { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
 .picked-ring { fill: none; stroke: var(--mark); stroke-width: 3; }
 .map text { fill: var(--ink); font-size: 15px; font-weight: 700; stroke: var(--land); stroke-width: 4; paint-order: stroke; }
 .map text.scale { fill: var(--muted); font-size: 13px; font-weight: 400; stroke-width: 6; }
 .map text.place { fill: var(--muted); font-size: 14px; font-weight: 400; pointer-events: none; }
+.map text.sensed-name { font-weight: 400; pointer-events: none; }
 .map g.track { cursor: pointer; }
 
 dialog { max-width: 640px; padding: 28px; border: 1px solid var(--ink); border-radius: 8px; background: var(--panel); color: var(--ink); }
