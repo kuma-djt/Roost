@@ -170,6 +170,16 @@ fn a_map_that_fits_everything_is_not_stretched_by_a_faded_track() {
 }
 
 #[test]
+fn a_silent_sensor_does_not_keep_the_map_from_holding_faded_tracks() {
+    // They are thousands of kilometres apart, and both have long been silent.
+    let sensor = pidgin("sapient", "radar-range-bearing-true");
+    let (tracks, now_ms) = tracks(&[moved(pidgin("ais", "type1-under-way"), 0.0, 0.0), sensor]);
+    let v = tracks.view(&Settings::default(), now_ms + 600_000, &[]);
+    assert!(v.sensors[0].quiet && v.tracks[0].quiet);
+    assert!(v.tracks[0].range_km.unwrap() <= v.radius_km, "{:?} {}", v.tracks[0].range_km, v.radius_km);
+}
+
+#[test]
 fn range_and_bearing_match_values_worked_by_hand() {
     // One degree of a great circle on the mean sphere is 2 pi 6371.0088 / 360 = 111.195 km.
     let degree = 111.195;

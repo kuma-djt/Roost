@@ -52,3 +52,4 @@ When a review misses something, add a row and close it with a check. Prefer a te
 | 2026-12-23 | A frozen Roost left the page showing every track as just heard (found by freezing it) | `ci/page_check.py`: "when Roost freezes the page says so, and shows nothing as live" |
 | 2026-12-23 | The notice that there is no street map covered a track on the Pi's screen (found by using it at that size) | `ci/page_check.py`: "the page says there is no street map, and hides no track with it" |
 | 2026-12-23 | Tracks silent for hours kept the map zoomed out until the live ones ran together (found by a made-up long watch) | `tests/view.rs`: "a_map_that_fits_everything_is_not_stretched_by_a_faded_track" |
+| 2026-12-23 | A sensor that had gone silent kept the map from holding the faded tracks once nothing was heard (found by Codex, PR 12) | `tests/view.rs`: "a_silent_sensor_does_not_keep_the_map_from_holding_faded_tracks" |

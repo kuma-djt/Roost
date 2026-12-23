@@ -322,7 +322,7 @@ impl Tracks {
         // The tracks the map is fitted to: those still heard. Once nothing is, where they all were.
         let mut fitted: Vec<Point> =
             shown.iter().filter(|(_, t, f)| !quiet(&t.feed, f.at_ms)).map(|(_, _, f)| f.at).collect();
-        if fitted.is_empty() && sensed.is_empty() {
+        if fitted.is_empty() && sensors.iter().all(|(_, s, _)| quiet(&s.feed, s.heard_ms)) {
             fitted = shown.iter().map(|(_, _, f)| f.at).collect();
         }
         let center = match &settings.center {
