@@ -12,29 +12,38 @@ Early, and not fit for operational use. It reads live feeds from Pidgin on the s
 
 ## Try it
 
-You need a stable [Rust toolchain](https://rustup.rs).
+On a Raspberry Pi (3, 4, 5 or Zero 2 W) where `uname -m` says `aarch64`:
 
 ```sh
-cargo run --release -- --registry examples/registry.fictional.json examples/demo.jsonl
+curl -LO https://github.com/kuma-djt/Roost/releases/download/v0.1.0/roost-0.1.0-linux-arm64.tar.gz
+tar -xzf roost-0.1.0-linux-arm64.tar.gz
+cd roost-0.1.0-linux-arm64
+./roost --registry examples/registry.fictional.json examples/demo.jsonl
 ```
+
+There is nothing to install. For a node with no internet, download the file on another computer and carry it over. On an ordinary 64-bit Linux PC, use `linux-x86_64` in place of `linux-arm64`. The [release page](https://github.com/kuma-djt/Roost/releases) has each file's SHA-256 sum.
 
 Open the address it prints in a browser on the same machine, tap the coloured words, and press Show my view. The demo is three minutes of made-up aircraft, boats and drones in the middle of the Atlantic, so its map is open sea ([examples/record_demo.py](examples/record_demo.py)).
 
 `--registry` is the marking registry your Pidgin uses: Roost checks every record again with Pidgin's own code, and that needs it. `--settings` names the settings file (`roost.json` if you don't), `--maps` the folder for street map files (`maps`), and `--port` the port (7878). Several recordings can be given at once.
 
+To build it instead, on Linux or macOS with a stable [Rust toolchain](https://rustup.rs), run `cargo build --release`. The program is `target/release/roost`.
+
 ## Live feeds
 
-Roost reads what `pidgin-adapt --listen` prints, one `--live` for each feed. That needs Pidgin built from its main branch; its v0.2.0 release does not have `--listen`. In bash, on Linux or macOS, for drones and boats:
+Roost reads what `pidgin-adapt --listen` prints, one `--live` for each feed. That needs a [Pidgin release](https://github.com/kuma-djt/pidgin/releases) newer than v0.2.0, which does not have `--listen`. With Pidgin's folder unpacked beside Roost's, in bash, from Roost's folder, for drones and boats:
 
 ```sh
-roost --registry registry.json \
-  --live <(pidgin-adapt --adapter mavlink --registry registry.json --context context.json --listen udp:0.0.0.0:14550) \
-  --live <(pidgin-adapt --adapter ais --registry registry.json --context context.json --listen udp:0.0.0.0:10110)
+pidgin=../pidgin-<version>-linux-arm64/pidgin-adapt
+marks="--registry examples/registry.fictional.json"
+./roost $marks \
+  --live <($pidgin --adapter mavlink $marks --context examples/context.fictional.json --listen udp:0.0.0.0:14550) \
+  --live <($pidgin --adapter ais $marks --context examples/context.fictional.json --listen udp:0.0.0.0:10110)
 ```
 
-`context.json` holds the marking Pidgin puts on what it hears; [examples/context.fictional.json](examples/context.fictional.json) is a made-up one.
+The registry and the context are made-up ones; use your own. The context holds the marking Pidgin puts on what it hears.
 
-A radar (`cat048`) never says where it stands. Give its place under `sensor_sites` in `context.json`, as [Pidgin's adapters README](https://github.com/kuma-djt/pidgin/blob/main/adapters/README.md#running-it) shows, or its detections are counted and not drawn.
+A radar (`cat048`) never says where it stands. Give its place under `sensor_sites` in the context, as [Pidgin's adapters README](https://github.com/kuma-djt/pidgin/blob/main/adapters/README.md#running-it) shows, or its detections are counted and not drawn.
 
 To restart one feed without restarting Roost, use a named pipe: `mkfifo ais.pipe`, give Roost `--live ais.pipe`, and run `pidgin-adapt ... > ais.pipe`. When a `pidgin-adapt` stops, the page says which feed has gone and fades its tracks; when another opens the pipe and sends, they come back.
 
@@ -60,6 +69,7 @@ The choices are kept in one file: [docs/settings.md](docs/settings.md).
 - **Names are found by guessing which field holds one** (`shipname`, `name`, `flight`, `callsign`), because Pidgin does not declare a name.
 - **Ages trust the clock.** "Last heard" compares the arrival time Pidgin wrote with the clock now. A Pi with no clock battery shows everything as old, or leaves it off, when its clock is first set, until each track is heard again. If the clock is set back, a silent track looks fresh for as long as the step.
 - **Detections are counted by report.** A radar that gives every report a new ID counts one thing again on every sweep, and leaves a trail of crosses behind it if it moves. They go once they are older than the fading time. Roost keeps the newest 500 from each sensor, and shows a full count as `500+`.
+- **Pidgin's newest feeds are counted, not drawn.** KrakenSDR, Batear and VolAnti sensors get a row and a count, and nothing on the map.
 - **On a small screen names can cover crosses.** Tracks' and sensors' names come first when there is no clear room.
 - **Ordinary drone traffic counts as rejected.** Pidgin reads only a drone's position messages; the rest are in the count under the list.
 - **Two receivers on one feed count as one.** The page says a feed has stopped only when both have.
