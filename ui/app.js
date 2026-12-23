@@ -365,16 +365,62 @@ function pick(id) {
 
 const STATES = { unknown: "not known", absent: "not sent", withheld: "held back" };
 
-function row(t) {
+const rows = new Map(); // each track's row, kept so that only what differs is changed
+
+function put(node, words, look) {
+  if (node.textContent !== words) node.textContent = words;
+  if (node.className !== look) node.className = look;
+}
+
+function makeRow(t) {
+  const icon = svg("svg", { width: 24, height: 24, viewBox: "-12 -12 24 24", "aria-hidden": true }, symbol({ ...t, course_deg: 0 }));
+  const name = el("span");
+  const button = el("button", { class: "row-button", title: `${kind(t.feed).one}, ${t.id}`, onclick: () => pick(t.id) }, icon, name);
+  const cells = Array.from({ length: 4 }, () => el("td"));
+  return { feed: t.feed, line: el("tr", {}, el("th", { scope: "row" }, button), ...cells), button, icon, name, cells };
+}
+
+function fillRow({ line, button, icon, name, cells }, t) {
   const height = typeof t.height === "string" ? STATES[t.height] : `${Math.round(t.height.known.value_m).toLocaleString("en")} m ${t.height.known.reference ?? ""}`;
-  const cell = (words, soft, name = "") => el("td", { class: `${name}${soft ? " soft" : ""}` }, words);
-  const icon = svg("svg", { width: 24, height: 24, viewBox: "-12 -12 24 24", "aria-hidden": true, class: t.quiet ? "quiet" : "" }, symbol({ ...t, course_deg: 0 }));
-  return el("tr", { class: t.id === picked ? "picked" : "" },
-    el("th", { scope: "row" }, el("button", { class: "row-button", "data-key": t.id, "aria-pressed": t.id === picked, title: `${kind(t.feed).one}, ${t.id}`, onclick: () => pick(t.id) }, icon, el("span", {}, nameOf(t)))),
-    cell(t.range_km === null ? "–" : km(t.range_km), false),
-    cell(t.bearing_deg === null ? "–" : `${String(Math.round(t.bearing_deg) % 360).padStart(3, "0")}°`, false),
-    cell(height, typeof t.height === "string", "height"),
-    cell(age(t.age_s), t.quiet));
+  const on = t.id === picked;
+  if ((line.className === "picked") !== on) line.className = on ? "picked" : "";
+  button.ariaPressed = on;
+  if (icon.classList.contains("quiet") !== t.quiet) icon.classList.toggle("quiet", t.quiet);
+  put(name, nameOf(t), "");
+  put(cells[0], t.range_km === null ? "–" : km(t.range_km), "");
+  put(cells[1], t.bearing_deg === null ? "–" : `${String(Math.round(t.bearing_deg) % 360).padStart(3, "0")}°`, "");
+  put(cells[2], height, typeof t.height === "string" ? "height soft" : "height");
+  put(cells[3], age(t.age_s), t.quiet ? "soft" : "");
+}
+
+function drawRows(tracks) {
+  const body = $("rows");
+  const focused = body.contains(document.activeElement) && document.activeElement;
+  const gone = new Set(rows.keys());
+  let next = body.firstChild; // the row that is where the next track's row belongs
+  for (const t of tracks) {
+    gone.delete(t.id);
+    let row = rows.get(t.id);
+    if (row?.feed !== t.feed) {
+      if (next === row?.line) next = next?.nextSibling;
+      row?.line.remove();
+      rows.set(t.id, (row = makeRow(t)));
+    }
+    fillRow(row, t);
+    if (next && next !== row.line && next.nextSibling === row.line) {
+      // The one in the way moved down the list. Taking it out saves moving everyone it passed.
+      next.remove();
+      next = row.line;
+    }
+    if (next === row.line) next = next.nextSibling;
+    else body.insertBefore(row.line, next);
+  }
+  for (const id of gone) {
+    rows.get(id).line.remove();
+    rows.delete(id);
+  }
+  // A row that moved lost the keyboard's place in it.
+  if (focused && focused.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
 }
 
 function drawLook() {
@@ -388,7 +434,7 @@ function drawLook() {
     ...(missing.length ? [`not hearing ${and(missing)}`] : []),
   ].join(", ");
   drawMap($("map"), true);
-  replace($("rows"), ...tracks.filter((t) => t.inside).map(row));
+  drawRows(tracks.filter((t) => t.inside));
   const outside = tracks.filter((t) => !t.inside).length;
   const refused = rejected.reduce((n, r) => n + r.count, 0);
   const notes = [
