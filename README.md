@@ -41,6 +41,7 @@ To restart one feed without restarting Roost, use a named pipe: `mkfifo ais.pipe
 ## What it does with what it hears
 
 - **Fading goes by position.** "Last heard" is the time since a track's last position. A later message without one does not make an old position look fresh.
+- **An hour of silence takes a track off.** It leaves the map and the list, is counted under the list, and comes back when it is heard again. The track the map follows stays.
 - **Missing is said, never guessed.** A height is a number with its reference, or "not sent", "not known" or "held back". A track with no position is counted under the list, not drawn.
 - **A detection is not a track.** What a radar or a SAPIENT sensor reports is drawn by what the report knows: a cross where something is, a wedge when only its direction is known (running off the map, because the distance is not known), a dashed circle when only its distance is. Each sensor has one row under the tracks with how many it has reported lately; tap it to see which are its own. The words beside a cross are the source's.
 - **Nothing is dropped quietly.** What Pidgin rejected, and any record Pidgin's checks refuse here, is counted with its reason under "See why".
@@ -55,10 +56,9 @@ The choices are kept in one file: [docs/settings.md](docs/settings.md).
 - **The node's position is typed in decimal degrees.** Pidgin's records do not say where the node is. MGRS is not read.
 - **Markings are not shown.** Roost checks each record's releasability marking but does not put it on the screen.
 - **Names are found by guessing which field holds one** (`shipname`, `name`, `flight`, `callsign`), because Pidgin does not declare a name.
-- **Ages trust the clock.** "Last heard" compares the arrival time Pidgin wrote with the clock now. A Pi with no clock battery shows everything as old when its clock is first set, until each track is heard again. If the clock is set back, a silent track looks fresh for as long as the step.
+- **Ages trust the clock.** "Last heard" compares the arrival time Pidgin wrote with the clock now. A Pi with no clock battery shows everything as old, or leaves it off, when its clock is first set, until each track is heard again. If the clock is set back, a silent track looks fresh for as long as the step.
 - **Detections are counted by report.** A radar that gives every report a new ID counts one thing again on every sweep, and leaves a trail of crosses behind it if it moves. They go once they are older than the fading time. Roost keeps the newest 500 from each sensor, and shows a full count as `500+`.
 - **On a small screen names can cover crosses.** Tracks' and sensors' names come first when there is no clear room.
-- **Silent tracks stay listed.** A faded track is never removed while Roost runs, so a long watch builds up a long list.
 - **Ordinary drone traffic counts as rejected.** Pidgin reads only a drone's position messages; the rest are in the count under the list.
 - **Two receivers on one feed count as one.** The page says a feed has stopped only when both have.
 - **Only this machine can open the page.** It listens on 127.0.0.1.

@@ -142,6 +142,36 @@ fn a_track_fades_by_its_position_not_by_its_last_word() {
 }
 
 #[test]
+fn a_track_silent_for_over_an_hour_is_counted_not_shown_until_it_is_heard_again() {
+    let ship = pidgin("ais", "type1-under-way");
+    let drone = |s| later(pidgin("mavlink", "v2-climbing"), s);
+    let mut lines = vec![ship.clone(), drone(0)];
+    let (_, start_ms) = tracks(&lines);
+    let shown = |lines: &[Value], settings: &Settings, s: u64| {
+        let v = tracks(lines).0.view(settings, start_ms + s * 1000, &[]);
+        let ids: Vec<String> = v.tracks.iter().map(|t| t.feed.clone()).collect();
+        (ids, v.gone, v.feeds.iter().map(|f| f.tracks).collect::<Vec<_>>())
+    };
+    let all = Settings::default();
+    lines.push(drone(3000));
+    let ship_ms = tracks(std::slice::from_ref(&ship)).1;
+    let hour = 3600 - (start_ms - ship_ms) / 1000;
+    assert_eq!(shown(&lines, &all, hour).0.len(), 2);
+    assert_eq!(shown(&lines, &all, hour + 1), (vec!["mavlink".into()], 1, vec![0, 1]));
+    // Not a feed that was asked for, so not counted either.
+    let drones = Settings { show: Show::Feeds(vec!["mavlink".into()]), ..Settings::default() };
+    assert_eq!(shown(&lines, &drones, hour + 1).1, 0);
+    // The map is around the ship, so the ship stays on it.
+    let id = ship["outcomes"][0]["envelope"]["identity"]["entity_id"].as_str().unwrap();
+    let follow = Settings { center: Center::Follow(id.into()), ..Settings::default() };
+    let (ids, gone, _) = shown(&lines, &follow, hour + 1);
+    assert_eq!((ids.len(), gone), (2, 0));
+    lines.push(later(ship, hour + 1));
+    let (ids, gone, _) = shown(&lines, &all, hour + 1);
+    assert_eq!((ids.len(), gone), (2, 0));
+}
+
+#[test]
 fn a_feed_that_stopped_fades_at_once_and_no_other_does() {
     let lines = [pidgin("ais", "type1-under-way"), pidgin("mavlink", "v2-climbing")];
     let (tracks, now_ms) = tracks(&lines);
