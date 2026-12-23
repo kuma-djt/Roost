@@ -1,18 +1,22 @@
 """Runs Roost on live feeds from the real pidgin-adapt and checks what its page is told.
 
-The made-up aircraft, boats and drones of examples/record_demo.py are sent over UDP, in the formats
-their real sources use, to three running `pidgin-adapt --listen`, each filling a named pipe that
-Roost reads. Then one Pidgin is stopped and started again. Run from the repo root:
+The made-up aircraft, boats and drones of examples/record_demo.py, a made-up radar's plots and one of
+Pidgin's own SAPIENT messages are sent over UDP, in the formats their real sources use, to running
+`pidgin-adapt --listen`, each filling a named pipe that Roost reads. Then one Pidgin is stopped and
+started again. Run from the repo root:
 
   python3 ci/live_check.py path/to/roost path/to/pidgin-adapt [--stay]
 
 With --stay it keeps sending until Ctrl-C, to look at the page with.
 """
 
+import base64
 import json
+import math
 import os
 import pathlib
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -23,7 +27,10 @@ sys.path.insert(0, "examples")
 import record_demo as demo
 
 PORT = 7879
-UDP = {"adsb": 17901, "ais": 17902, "mavlink": 17903}
+MOVERS = ("adsb", "ais", "mavlink")
+UDP = {"adsb": 17901, "ais": 17902, "mavlink": 17903, "cat048": 17904, "sapient": 17905}
+# What the radar at the node sees: km out, degrees from true north.
+PLOTS = [(9.0, 30.0), (14.0, 135.0), (6.0, 300.0)]
 running = {}
 
 
@@ -42,6 +49,24 @@ def send(out, t, feeds):
     for feed in feeds:
         for unit in getattr(demo, feed)(t):
             out.sendto(unit, ("127.0.0.1", UDP[feed]))
+
+
+def radar(t):
+    """One sweep as an ASTERIX CAT048 data block: who, when, a primary plot, and its polar position."""
+    records = b""
+    for km, degrees in PLOTS:
+        rho, theta = round(km / 1.852 * 256), round(degrees / 360 * 65536)
+        records += b"\xf0" + bytes([250, 48]) + round((57600 + t) * 128).to_bytes(3, "big") + b"\x20"
+        records += struct.pack(">HH", rho, theta)
+    return struct.pack(">BH", 48, 3 + len(records)) + records
+
+
+def sapient():
+    """The bytes of a detection Pidgin's own tests use."""
+    for line in pathlib.Path("tests/pidgin/pidgin-adapt-sapient.jsonl").read_text().splitlines():
+        report = json.loads(line)
+        if "radar-range-bearing-true" in report["input"]:
+            return base64.b64decode(report["outcomes"][0]["envelope"]["payload"]["raw_b64"])
 
 
 def view():
@@ -78,7 +103,8 @@ def main():
     with tempfile.TemporaryDirectory() as made:
         folder = pathlib.Path(made)
         marking = {"scheme": "RURITANIA", "level": "OPEN", "rel_to": ["RUR"]}
-        (folder / "context.json").write_text(json.dumps({"received_at": {"s": 0, "ns": 0}, "marking": marking}))
+        (folder / "context.json").write_text(json.dumps({"received_at": {"s": 0, "ns": 0}, "marking": marking, "sensor_sites": {
+            "cat048:250/48": {"lat_deg": demo.NODE[0], "lon_deg": demo.NODE[1]}}}))
         pipes = []
         for feed in UDP:
             os.mkfifo(folder / feed)
@@ -94,9 +120,15 @@ def main():
             pidgin(adapt, folder, feed)
         until("Roost answers before anything is heard", lambda v: stopped(v) == [])
         time.sleep(0.5)  # for each Pidgin to have its port
-        send(out, 0, UDP)
+        send(out, 0, MOVERS)
+        out.sendto(radar(0), ("127.0.0.1", UDP["cat048"]))
+        out.sendto(sapient(), ("127.0.0.1", UDP["sapient"]))
         seen = until("all ten movers are tracks", lambda v: len(v["view"]["tracks"]) == 10 and all(
             t["name"] for t in v["view"]["tracks"] if t["feed"] != "mavlink"))
+        seen = until("the radar and the SAPIENT node are sensors, not tracks", lambda v: {
+            s["id"]: s["count"] for s in v["view"]["sensors"]
+        } == {"cat048:250/48": 3, "6f1c2a3e-8b4d-4e5f-9a6b-7c8d9e0f1a2b": 1} and len(v["view"]["tracks"]) == 10)
+        assert seen["view"]["rejected"] == [], seen["view"]["rejected"]
         for t in seen["view"]["tracks"]:
             assert t["age_s"] <= 15 and not t["quiet"], t
         assert {f["feed"] for f in seen["view"]["feeds"] if f["hearing"]} == set(UDP), seen["view"]["feeds"]
@@ -114,6 +146,12 @@ def main():
             assert abs(got - sent) < sent * 0.01, f"{native}: sent {sent} km out, shown {got}"
         print("ok: every range is within 1% of what was sent")
 
+        crosses = sorted((d["mark"]["at"]["bearing_deg"], d["mark"]["at"]["range_km"])
+                         for s in view()["view"]["sensors"] if s["feed"] == "cat048" for d in s["drawn"])
+        for (bearing, km), (sent_km, sent) in zip(crosses, sorted(PLOTS, key=lambda p: p[1]), strict=True):
+            assert math.isclose(km, sent_km, rel_tol=0.01) and abs(bearing - sent) < 0.5, (bearing, km, sent, sent_km)
+        print("ok: every radar plot is where the radar said")
+
         running["ais"].terminate()
         running["ais"].wait()
         seen = until("the page is told the boats' Pidgin has gone", lambda v: stopped(v) == ["ais"])
@@ -124,13 +162,14 @@ def main():
         pidgin(adapt, folder, "ais")
         time.sleep(0.5)
         before = positions(view())["999000001"]["bearing_deg"]
-        send(out, 30, UDP)
+        send(out, 30, MOVERS)
         until("a restarted Pidgin is heard, and the boat has moved", lambda v: stopped(v) == []
               and positions(v)["999000001"]["bearing_deg"] != before)
         if "--stay" in sys.argv:
             while True:
                 for t in range(0, 181, 10):
-                    send(out, t, UDP)
+                    send(out, t, MOVERS)
+                    out.sendto(radar(t), ("127.0.0.1", UDP["cat048"]))
                     time.sleep(10)
         user, system = pathlib.Path(f"/proc/{running['roost'].pid}/stat").read_text().split()[13:15]
         spent = (int(user) + int(system)) / os.sysconf("SC_CLK_TCK")
