@@ -1,0 +1,55 @@
+# The kitchen gate for this project. Changing this file is always a hard stop.
+
+[kitchen]
+version = 1
+# How much runs without the owner when the gate is green:
+#   drive       the owner merges everything
+#   merge-safe  a PR with no hard stop merges on its own
+#   auto        merge-safe, and the next queued task starts on its own
+autonomy = "drive"
+
+[checks]
+# The project's own checks, run in order by CI and by the pr-gate skill before a push.
+run = [
+  # No code yet. Add the build, test and lint commands with the first code, here and in CI.
+  "ci/kitchen.sh fetch && python3 .kitchen/kitchen/check.py .",
+]
+
+[hard_stops]
+# Paths that always wait for the owner, however green the checks are.
+# Each key is what the change means; each value is a list of regular expressions
+# matched against changed file paths. The rules file, the intent file and this
+# file are always hard stops, whether or not they are listed here.
+# Dugan picked five on 2026-12-23. Three have no pattern until there is code to match;
+# docs/pr-gate.md lists all five and how each is found.
+"a dependency" = [
+  '(^|/)(Cargo\.(toml|lock)|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|pyproject\.toml|uv\.lock|requirements[^/]*\.txt|go\.(mod|sum))$',
+]
+"the gate itself" = ['^\.github/workflows/', '^ci/kitchen\.sh$']
+
+# Optional: changed lines that are hard stops, for example a new CI package.
+# [[hard_stop_lines]]
+# pattern = "pip install|apt-get install"
+# paths = "^\\.github/workflows/"   # regular expression; "" means any file
+# signs = "+"                       # "+" added lines only, "+-" added or removed
+# means = "a CI dependency"
+
+[shortcuts]
+# Added lines that fail the gate unless they carry "gate: allow <reason>".
+# Pattern = what it means. Add the project's language-specific ones.
+'\b(TODO|FIXME|XXX)\b' = "a deferred fix"
+
+[review]
+# Minutes to wait for Codex's review of the head commit. 0 means the gate does not wait for it.
+codex_wait_minutes = 0
+
+[look]
+# Files that carry the look and feel: styles, design tokens, assets, words shown
+# to users. A change to any of them is a hard stop and needs before-and-after
+# screenshots in the PR.
+# Dugan picked everything a user sees on 2026-12-23: screens, styles, assets, on-screen wording
+# and the built-in display parts. These are the usual file types; add the folders that hold
+# wording and display parts when they exist.
+paths = [
+  '^(?!docs/).*\.(html|css|scss|svelte|vue|tsx|jsx|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|otf)$',
+]
