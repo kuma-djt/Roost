@@ -444,9 +444,18 @@ function drawMap(box, labels) {
   }
   const bar = el("div", { class: "bar" }, `${step} km`);
   bar.style.width = `${step * scale}px`; // set here, not as an attribute, which the page's own rules refuse
-  const notes = under.notes.map(([strong, rest]) => el("p", {}, el("strong", {}, strong), ` ${rest}`));
-  replace(box, under.canvas, picture, bar, el("div", { class: "credit" }, under.credit), ...(labels && notes.length ? [el("div", { class: "map-notes" }, ...notes)] : []));
+  replace(box, under.canvas, picture, bar, el("div", { class: "credit" }, under.credit));
+  if (labels && under.notes) sayAboutMap(under.notes);
   return placed.filter(({ x, y }) => x < 0 || x > w || y < 0 || y > h).length;
+}
+
+/** Say what is wrong with the map above it, not on it, where the words would hide tracks. */
+function sayAboutMap(found) {
+  const notes = found.map(([strong, rest]) => el("p", {}, el("strong", {}, strong), ` ${rest}`));
+  if ($("map-notes").textContent === notes.map((n) => n.textContent).join("")) return;
+  $("map-notes").replaceChildren(...notes);
+  $("map-notes").hidden = !notes.length;
+  redraw(); // the map is another size now
 }
 
 const redraw = () => answer && draw();
