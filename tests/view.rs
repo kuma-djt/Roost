@@ -5,7 +5,7 @@ mod common;
 use common::read;
 use roost::read::Heard;
 use roost::settings::{Center, Range, Settings, Show};
-use roost::tracks::{Reading, Tracks, View};
+use roost::tracks::{Mark, Reading, Tracks, View};
 use serde_json::{Value, json};
 
 /// Every format Pidgin takes in, at the commit Cargo.toml pins.
@@ -214,4 +214,88 @@ fn settings_choose_feeds_distance_and_the_track_to_follow() {
     let gone = Settings { center: Center::Follow("nobody".into()), ..Settings::default() };
     let v = view(&lines, &gone);
     assert!(v.center.is_none() && v.tracks.len() == 2 && v.tracks[0].range_km.is_none());
+}
+
+#[test]
+fn a_detection_is_on_its_sensors_row_and_never_a_track() {
+    let v = view(&[pidgin("sapient", "radar-range-bearing-true")], &Settings::default());
+    assert_eq!((v.tracks.len(), v.no_position, v.not_tracks, v.sensors.len()), (0, 0, 0, 1));
+    let s = &v.sensors[0];
+    assert_eq!((s.radar, s.count, s.no_place, s.more, s.quiet), (true, 1, 0, false, false));
+    let label = s.drawn[0].label.as_ref().unwrap();
+    assert_eq!((label.text.as_str(), label.confidence), ("UAV", Some(0.8)));
+    // Pidgin's fixture puts it 1,500 m from the sensor on 045, looking up 2 degrees: 1,499 m along the ground.
+    let around_sensor = view(&[pidgin("sapient", "radar-range-bearing-true")], &around(21.3, -157.9));
+    let Mark::At(at) = around_sensor.sensors[0].drawn[0].mark else { panic!("{around_sensor:?}") };
+    assert!((at.range_km - 1.499).abs() < 1.499 * 0.006 && (at.bearing_deg - 45.0).abs() < 0.3, "{at:?}");
+}
+
+#[test]
+fn a_detection_with_no_position_is_drawn_by_what_its_sensor_knows() {
+    let toward = |azimuth: f64, error: f64| {
+        let mut line = pidgin("sapient", "radar-bearing-only-true");
+        let detection = &mut line["outcomes"][0]["envelope"]["detection"];
+        detection["sensor"]["position"] = json!({"lat_deg": 0.0, "lon_deg": 0.0});
+        detection["bearing"]["azimuth_deg"] = json!(azimuth);
+        detection["bearing"]["error"]["value_deg"] = json!(error);
+        let settings = Settings { range: Range::Km(100.0), ..around(0.0, 0.0) };
+        let Mark::Between(ends) = view(&[line], &settings).sensors[0].drawn[0].mark else { panic!("a direction") };
+        ends
+    };
+    // From the middle of the map a direction keeps its bearing, four map reaches out.
+    for (azimuth, error, left, right) in [(90.0, 0.0, 90.0, 90.0), (2.0, 5.0, 357.0, 7.0), (200.0, 1.5, 198.5, 201.5)] {
+        for (end, bearing) in toward(azimuth, error).iter().zip([left, right]) {
+            assert!((end.bearing_deg - bearing).abs() < 1e-6 && (end.range_km - 400.0).abs() < 1e-6, "{end:?}");
+        }
+    }
+    let circle = view(&[pidgin("sapient", "radar-range-only")], &Settings::default());
+    assert_eq!(circle.sensors[0].drawn[0].mark, Mark::AwayKm(1.5));
+    assert!(circle.radius_km >= 1.5, "a map that fits everything fits the circle");
+    // A direction from an unnamed north is not one to draw, so what is left is the distance.
+    let vague = view(&[pidgin("sapient", "radar-bearing-datum-unspecified")], &Settings::default());
+    assert_eq!(vague.sensors[0].drawn[0].mark, Mark::AwayKm(1.5));
+}
+
+#[test]
+fn a_detection_from_a_sensor_with_no_place_is_counted_and_not_drawn() {
+    let v = view(&[pidgin("cat048", "radar-without-a-site")], &Settings::default());
+    let s = &v.sensors[0];
+    assert_eq!((s.at, s.count, s.no_place, s.drawn.len()), (None, 1, 1, 0));
+}
+
+#[test]
+fn detections_go_when_a_track_would_fade_and_their_sensor_stays() {
+    let first = pidgin("sapient", "radar-range-bearing-true");
+    let again = later(first.clone(), 30);
+    let (tracks, now_ms) = tracks(&[first, again]);
+    let at = |s: u64| tracks.view(&Settings::default(), now_ms + s * 1000, &[]);
+    assert_eq!((at(120).sensors[0].count, at(120).sensors[0].quiet), (1, false), "one ID is one detection");
+    assert_eq!((at(121).sensors[0].count, at(121).sensors[0].quiet, at(121).sensors[0].age_s), (0, true, 121));
+}
+
+#[test]
+fn a_busy_radar_keeps_its_newest_detections_and_says_there_were_more() {
+    let lines: Vec<Value> = (0..501)
+        .map(|n| {
+            let mut line = pidgin("sapient", "radar-range-bearing-true");
+            let e = &mut line["outcomes"][0]["envelope"];
+            e["identity"]["entity_id"] = json!(format!("plot/{n}"));
+            e["detection"]["classes"][0]["label"] = json!(n.to_string());
+            line
+        })
+        .collect();
+    let v = view(&lines, &Settings::default());
+    let s = &v.sensors[0];
+    let label = |n: usize| s.drawn[n].label.as_ref().unwrap().text.clone();
+    assert_eq!((s.count, s.more, label(0), label(499)), (500, true, "500".into(), "1".into()));
+}
+
+#[test]
+fn a_map_of_sensors_alone_has_a_middle_and_leaves_out_what_is_past_its_reach() {
+    let line = pidgin("sapient", "radar-range-bearing-true");
+    let v = view(std::slice::from_ref(&line), &Settings::default());
+    assert!(v.center.is_some() && v.radius_km >= 1.0);
+    let settings = Settings { range: Range::Km(1.0), ..around(21.3, -157.9) };
+    let v = view(&[line], &settings);
+    assert_eq!((v.sensors[0].count, v.sensors[0].drawn.len()), (1, 0));
 }
