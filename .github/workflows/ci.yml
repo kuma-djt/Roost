@@ -24,6 +24,9 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: node --test tests/map.test.mjs tests/cut.test.mjs
+      # The ARM machine has no Chrome.
+      - if: matrix.os == 'ubuntu-latest'
+        run: python3 ci/get_map_check.py
 
   live:
     name: live feeds from the real Pidgin
