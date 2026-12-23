@@ -65,7 +65,7 @@ cargo build --release
 python3 ci/speed.py target/release/roost ../pidgin/core/target/release/pidgin-adapt --window
 ```
 
-It prints one table, beside the targets for a Pi 5 with 100 tracks: a new position on the screen within a quarter of a second, a tap answered within a tenth, and the first view within a second of opening the page. No number has been taken on a Pi yet.
+To time it with a street map too, add `--maps <folder> --at <latitude,longitude>` with a place the map covers. It prints one table, beside the targets for a Pi 5 with 100 tracks: a new position on the screen within a quarter of a second, a tap answered within a tenth, and the first view within a second of opening the page. No number has been taken on a Pi yet.
 
 ## Working on it
 
