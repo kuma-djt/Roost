@@ -42,7 +42,7 @@ class Reader {
 
 const signed = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
 
-async function unpack(bytes, how) {
+export async function unpack(bytes, how) {
   if (how === NONE) return bytes;
   const plain = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
   return new Uint8Array(await new Response(plain).arrayBuffer());
@@ -62,7 +62,7 @@ export function tileId(z, x, y) {
   return id;
 }
 
-function directory(bytes) {
+export function directory(bytes) {
   const r = new Reader(bytes);
   const entries = Array.from({ length: r.varint() }, () => ({}));
   let id = 0;
@@ -74,6 +74,19 @@ function directory(bytes) {
     e.offset = offset ? offset - 1 : entries[i - 1].offset + entries[i - 1].length;
   });
   return entries;
+}
+
+/** Reads the directories a file's first one points to, from `start` on, each only once however many ask for it. */
+export function leaves(read, start, how) {
+  const known = new Map(); // by offset
+  return ({ offset, length }) => {
+    if (!known.has(offset)) {
+      const reading = read(start + offset, length).then((bytes) => unpack(bytes, how)).then(directory);
+      known.set(offset, reading);
+      reading.catch(() => known.delete(offset)); // so it can be asked for again
+    }
+    return known.get(offset);
+  };
 }
 
 /**
@@ -93,16 +106,15 @@ export async function openMap(read, size) {
   if (kind !== VECTOR) throw new Error("it holds pictures, not a street map Roost can draw");
   if (![NONE, GZIP].includes(folders) || ![NONE, GZIP].includes(packed)) throw new Error("it is compressed in a way Roost cannot read");
 
-  const leaves = new Map(); // directories already read, by offset
   const root = directory(await unpack(start.subarray(long(8), long(8) + long(16)), folders));
+  const leaf = leaves(read, long(40), folders);
   async function find(id) {
     let entries = root;
     for (;;) {
       const e = entries.findLast((entry) => entry.id <= id);
       if (!e || (e.run && id >= e.id + e.run)) return null;
       if (e.run) return e;
-      if (!leaves.has(e.offset)) leaves.set(e.offset, directory(await unpack(await read(long(40) + e.offset, e.length), folders)));
-      entries = leaves.get(e.offset);
+      entries = await leaf(e);
     }
   }
   return {

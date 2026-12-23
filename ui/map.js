@@ -65,10 +65,10 @@ export class Source {
 
 let changed = () => {};
 let version = 0; // goes up when something new can be drawn
+let outline = null;
 const waiting = () => [outline, ...streets.values()].some((s) => s.waiting);
 // Drawn again once, when the last of what was asked for has come, not for each file.
 const source = (opening) => new Source(opening, () => waiting() || changed());
-const outline = source(piece("/outline.pmtiles").then((all) => openMap(async (at, length) => all.subarray(at, at + length), all.length)));
 const streets = new Map(); // by path and size, so a file still being copied is opened again
 const drawn = new WeakMap(); // the last picture in each box
 const next = new WeakMap(); // the look each box is about to be drawn with
@@ -79,6 +79,7 @@ const next = new WeakMap(); // the look each box is about to be drawn with
  */
 export function background(box, view, files, redraw) {
   changed = () => (version++, redraw());
+  outline ??= source(piece("/outline.pmtiles").then((all) => openMap(async (at, length) => all.subarray(at, at + length), all.length)));
   const here = files.map((f) => ({ ...f, key: `${f.path} ${f.bytes}` }));
   for (const key of streets.keys()) if (!here.some((f) => f.key === key)) streets.delete(key);
   for (const { key, path, bytes } of here) {
@@ -165,14 +166,6 @@ function paint({ view, street, under, over }, files) {
   g.fillRect(0, 0, w, h);
   land(g, at, under, colour);
   coast(g, at, under, colour);
-  // A street tile replaces the outline below it, sea and all.
-  g.beginPath();
-  for (const tile of over) trace(g, at(tile), [[0, 0, 1, 0, 1, 1, 0, 1, 0, 0]]);
-  g.fillStyle = g.strokeStyle = colour("water");
-  g.lineWidth = 1;
-  g.fill();
-  g.stroke();
-  land(g, at, over, colour);
   ground(g, at, over, colour);
 
   const notes = files.filter((f) => f.source.problem).map((f) => [`${f.name} was not used:`, `${f.source.problem}.`]);
@@ -271,7 +264,15 @@ function coast(g, at, tiles, colour) {
   g.stroke();
 }
 
-function ground(g, at, tiles, colour) {
+/** Street map tiles. Each replaces what is drawn below it, sea and all. */
+export function ground(g, at, tiles, colour) {
+  g.beginPath();
+  for (const tile of tiles) trace(g, at(tile), [[0, 0, 1, 0, 1, 1, 0, 1, 0, 0]]);
+  g.fillStyle = g.strokeStyle = colour("water");
+  g.lineWidth = 1;
+  g.fill();
+  g.stroke();
+  land(g, at, tiles, colour);
   fill(g, at, tiles, "landuse", (kind) => GREEN.has(kind), colour("green"));
   fill(g, at, tiles, "landuse", (kind) => BUILT.has(kind), colour("built"));
   fill(g, at, tiles, "water", () => true, colour("water"));
@@ -287,14 +288,14 @@ function ground(g, at, tiles, colour) {
   }
 }
 
-/** The towns in these tiles, biggest first. */
-function places(tiles, at) {
+/** The towns in these tiles, or another `kind` of place, biggest first. */
+export function places(tiles, at, kind = "locality") {
   const found = new Map();
   for (const tile of tiles) {
     const place = at(tile);
     for (const { properties: p, lines } of tile.layers.places ?? []) {
       const name = p["name:en"] ?? p.name;
-      if (p.kind !== "locality" || !name || found.has(name)) continue;
+      if (p.kind !== kind || !name || found.has(name)) continue;
       const [x, y] = place(...lines[0]);
       found.set(name, { name, x, y, size: p.population_rank ?? 0 });
     }

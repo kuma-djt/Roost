@@ -11,6 +11,18 @@ With no file for the area, Roost shows the outline and says so.
 
 Someone with internet does this once per area, on any computer, then carries the file over on a USB stick.
 
+![Get a map for Roost](look/get-a-map.png)
+
+Open the page in [get-map/](../get-map/), move the box over the area, and press Get this map. The page is plain files with nothing to build. It gets an address of its own when Roost is public. Until then, serve this folder and open `http://localhost:8000/get-map/`:
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+The page reads the parts it needs from [a public copy of the world's street map](https://source.coop/protomaps/openstreetmap), so whoever runs that server can see which area was asked for. One file can be up to 500 MB and 1,000 km across, and cannot cross the 180th meridian. For more than that, or a newer map, use the tool.
+
+### With the `pmtiles` tool
+
 1. Get the free [`pmtiles` tool](https://github.com/protomaps/go-pmtiles/releases).
 2. Pick the newest build at [maps.protomaps.com/builds](https://maps.protomaps.com/builds) and copy its address.
 3. Cut out your area. The four numbers are its west, south, east and north edges in decimal degrees:

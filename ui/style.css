@@ -1,8 +1,8 @@
 /* Tracks are told apart by shape. Blue, red, green and yellow mean friend or foe on a military map, so
    nothing here uses them; the one accent marks what a person can change or has picked. */
-@font-face { font-family: Atkinson; font-weight: 400; src: url(/atkinson-400.woff2); }
-@font-face { font-family: Atkinson; font-weight: 700; src: url(/atkinson-700.woff2); }
-@font-face { font-family: Atkinson; font-weight: 800; src: url(/atkinson-800.woff2); }
+@font-face { font-family: Atkinson; font-weight: 400; src: url(atkinson-400.woff2); }
+@font-face { font-family: Atkinson; font-weight: 700; src: url(atkinson-700.woff2); }
+@font-face { font-family: Atkinson; font-weight: 800; src: url(atkinson-800.woff2); }
 
 :root {
   --paper: #e4ebe6; --panel: #f7f9f7; --ink: #12201a; --muted: #4a5951; --line: #b4c1b9;

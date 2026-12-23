@@ -1,0 +1,35 @@
+/* The page's own parts. Colours, type and buttons are Roost's, from ui/style.css. */
+header { padding: 20px 24px; }
+h1 { font-size: 26px; line-height: 1.2; }
+header p, footer p { margin: 0; }
+header p, #more { color: var(--muted); font-size: 18px; }
+.map { flex: 1; touch-action: none; user-select: none; background: var(--water); }
+.map canvas { width: 100%; height: 100%; cursor: grab; }
+#box { position: absolute; border: 3px solid var(--mark); box-shadow: 0 0 0 200vmax rgb(18 32 26 / .28); cursor: move; }
+#box button { position: absolute; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; }
+#box button::before {
+  content: ""; position: absolute; inset: 11px; border: 3px solid var(--mark); border-radius: 50%; background: var(--panel);
+}
+[data-corner^="left"] { left: -23.5px; }
+[data-corner^="right"] { right: -23.5px; }
+[data-corner$="top"] { top: -23.5px; cursor: nwse-resize; }
+[data-corner$="bottom"] { bottom: -23.5px; cursor: nesw-resize; }
+[data-corner="right top"] { cursor: nesw-resize; }
+[data-corner="right bottom"] { cursor: nwse-resize; }
+.zoom { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; border: 1px solid var(--muted); border-radius: 6px; background: var(--panel); }
+.zoom button { width: 44px; height: 44px; border: 0; background: transparent; font-size: 24px; font-weight: 700; }
+.zoom button + button { border-top: 1px solid var(--line); }
+.credit { color: var(--ink); text-decoration: none; }
+/* One height whatever it says: if its words could resize the map, the box would cover a new area. */
+footer {
+  flex: none; height: 96px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  border-top: 1px solid var(--line);
+}
+#size { display: block; font-size: 22px; }
+.main-button { flex: none; }
+.main-button:disabled { border-color: var(--line); background: var(--line); color: var(--muted); cursor: default; }
+.busy #ground, .busy #box, .busy .zoom { pointer-events: none; }
+.busy #box button, .busy .zoom { display: none; }
+@media (max-width: 640px) {
+  footer { height: 176px; padding: 12px 24px; flex-direction: column; align-items: stretch; }
+}

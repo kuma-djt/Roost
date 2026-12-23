@@ -15,7 +15,7 @@ run = [
   "cargo fmt --check",
   "cargo clippy --locked --all-targets -- -D warnings",
   "cargo test --locked",
-  "node --test tests/map.test.mjs",
+  "node --test tests/map.test.mjs tests/cut.test.mjs",
   "ci/kitchen.sh fetch && python3 .kitchen/kitchen/check.py .",
 ]
 
@@ -64,8 +64,9 @@ codex_wait_minutes = 0
 # to users. A change to any of them is a hard stop and needs before-and-after
 # screenshots in the PR.
 # Dugan picked everything a user sees on 2026-12-23: screens, styles, assets, on-screen wording
-# and the built-in display parts. All of them are in ui/; the second pattern is the usual file types elsewhere.
+# and the built-in display parts. All of them are in ui/ and get-map/; the last pattern is the usual file types elsewhere.
 paths = [
   '^ui/',
+  '^get-map/',
   '^(?!docs/).*\.(html|css|scss|svelte|vue|tsx|jsx|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|otf)$',
 ]
