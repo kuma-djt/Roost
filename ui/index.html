@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roost</title>
 <link rel="stylesheet" href="/style.css">
-<script src="/app.js" defer></script>
+<script src="/app.js" type="module"></script>
 </head>
 <body>
 <p id="trouble" role="alert" hidden></p>
@@ -41,7 +41,7 @@
     <section class="list" aria-label="Tracks, nearest first">
       <table>
         <thead><tr>
-          <th scope="col">Name</th><th scope="col">Range</th><th scope="col">Bearing</th>
+          <th scope="col">Name</th><th scope="col" class="from-here">Range</th><th scope="col" class="from-here">Bearing</th>
           <th scope="col" class="height">Height</th><th scope="col">Last heard</th>
         </tr></thead>
         <tbody id="rows"></tbody>

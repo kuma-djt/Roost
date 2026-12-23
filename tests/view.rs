@@ -175,8 +175,22 @@ fn the_middle_of_tracks_across_the_180th_meridian_is_between_them() {
     let mut other = moved(pidgin("ais", "type18-class-b"), 0.0, -179.0);
     other["outcomes"][0]["envelope"]["identity"]["entity_id"] = json!("ais:other");
     let v = view(&[one, other], &Settings::default());
-    assert!((v.center.unwrap().lon_deg.abs() - 180.0).abs() < 1e-9);
-    assert!((v.radius_km - 111.195).abs() < 0.01);
+    // One degree each way is 111.195 km, so the map reaches 150 km and its middle is within half a step.
+    assert_eq!(v.radius_km, 150.0);
+    assert!((v.center.unwrap().lon_deg.abs() - 180.0).abs() * 111.195 <= 150.0 / 16.0);
+}
+
+#[test]
+fn the_middle_holds_still_while_tracks_move_a_little_then_steps() {
+    let settings = Settings { range: Range::Km(80.0), ..Settings::default() };
+    // The middle steps every 10 km. At the equator a degree is 111.195 km.
+    let center = |km: f64| {
+        let v = view(&[moved(pidgin("ais", "type1-under-way"), 0.0, km / 111.195)], &settings);
+        v.center.unwrap().lon_deg * 111.195
+    };
+    for (km, middle) in [(0.0, 0.0), (4.0, 0.0), (-4.0, 0.0), (6.0, 10.0), (14.0, 10.0)] {
+        assert!((center(km) - middle).abs() < 0.001, "{km}");
+    }
 }
 
 #[test]

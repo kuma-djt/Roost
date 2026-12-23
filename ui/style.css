@@ -7,10 +7,12 @@
 :root {
   --paper: #e4ebe6; --panel: #f7f9f7; --ink: #12201a; --muted: #4a5951; --line: #b4c1b9;
   --mark: #a0125a; --on-mark: #ffffff; --tint: #f6e3ec;
+  --water: #cdd8d2; --land: #eff3ef; --built: #e4e9e4; --green: #dde6dc; --road: #a9b6ae; --coast: #8fa097;
 }
 :root.night {
   --paper: #16221d; --panel: #1d2b25; --ink: #dde7e0; --muted: #a0b2a8; --line: #3d4f46;
   --mark: #f294c0; --on-mark: #2a0a1a; --tint: #3a2430;
+  --water: #0d1512; --land: #1f2d27; --built: #26352e; --green: #1a2822; --road: #4a5e54; --coast: #5a6f64;
 }
 
 * { box-sizing: border-box; }
@@ -74,8 +76,18 @@ header {
 .header-side { display: flex; align-items: center; gap: 12px 20px; color: var(--muted); }
 .both { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 700fr) minmax(0, 580fr); }
 .map { position: relative; min-height: 0; overflow: hidden; background: var(--paper); }
+.map canvas { position: absolute; left: 0; top: 0; }
 .map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map > p { position: absolute; inset: 0; margin: auto; padding: 24px; width: fit-content; height: fit-content; max-width: 32em; font-size: 20px; }
+.bar, .credit { position: absolute; padding: 0 4px; background: color-mix(in srgb, var(--panel) 80%, transparent); }
+.bar { left: 16px; bottom: 14px; border-bottom: 3px solid var(--ink); font-size: 14px; font-weight: 700; text-align: center; white-space: nowrap; }
+.credit { right: 8px; bottom: 6px; font-size: 12px; }
+.map-notes {
+  position: absolute; inset: 16px 16px auto; padding: 12px 16px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 16px;
+}
+.map-notes p { margin: 0; }
+.unmeasured .from-here { display: none; }
 .list { padding: 8px 16px; border-left: 1px solid var(--line); overflow-y: auto; }
 
 table { width: 100%; border-collapse: separate; border-spacing: 0; }
@@ -102,8 +114,9 @@ tr.picked > * { background: var(--tint); }
 .ring { fill: none; stroke: var(--line); stroke-width: 1.4; }
 .here { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
 .picked-ring { fill: none; stroke: var(--mark); stroke-width: 3; }
-.map text { fill: var(--ink); font-size: 15px; font-weight: 700; stroke: var(--paper); stroke-width: 4; paint-order: stroke; }
+.map text { fill: var(--ink); font-size: 15px; font-weight: 700; stroke: var(--land); stroke-width: 4; paint-order: stroke; }
 .map text.scale { fill: var(--muted); font-size: 13px; font-weight: 400; stroke-width: 6; }
+.map text.place { fill: var(--muted); font-size: 14px; font-weight: 400; pointer-events: none; }
 .map g.track { cursor: pointer; }
 
 dialog { max-width: 640px; padding: 28px; border: 1px solid var(--ink); border-radius: 8px; background: var(--panel); color: var(--ink); }

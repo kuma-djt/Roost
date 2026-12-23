@@ -125,6 +125,33 @@ fn only_this_machine_is_answered() {
 }
 
 #[test]
+fn a_map_file_is_listed_and_read_in_pieces_and_nothing_else_is() {
+    let folder = path("maps").with_extension("");
+    let _ = fs::remove_dir_all(&folder);
+    let roost = Roost::recording(read(DEMO), path("maps-settings"), 0).unwrap().maps_in(folder.clone());
+    let maps = || ask(&roost, "GET", "/api/view", "", 0).1["maps"].clone();
+    assert_eq!(maps(), json!([]));
+
+    // Copied in while Roost runs, under a name with a space.
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("Oahu 200 km.pmtiles"), "0123456789").unwrap();
+    fs::write(folder.join("notes.txt"), "private").unwrap();
+    assert_eq!(maps(), json!([{"name": "Oahu 200 km.pmtiles", "path": "/maps/Oahu%20200%20km.pmtiles", "bytes": 10}]));
+    let get = |path: &str| {
+        let a = roost.answer("GET", path, b"", 0);
+        (a.status, String::from_utf8(a.body).unwrap())
+    };
+    assert_eq!(get("/maps/Oahu%20200%20km.pmtiles/2/3"), ("200 OK", "234".into()));
+    assert_eq!(get("/maps/Oahu%20200%20km.pmtiles/8/16384"), ("200 OK", "89".into()));
+    for other in
+        ["/maps/notes.txt/0/9", "/maps/../notes.txt/0/9", "/maps/%2E%2E%2Fnotes.txt/0/9", "/maps/x/-1/9", "/maps/"]
+    {
+        assert_eq!(get(other).0, "404 Not Found", "{other}");
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn a_recording_given_as_a_live_feed_is_refused() {
     let why = is_pipe("examples/demo.jsonl".as_ref()).unwrap_err().to_string();
     assert!(why.contains("leave out --live"), "{why}");
