@@ -30,6 +30,7 @@ Looks and flows the owner has picked, with the reason in a line. Agents build to
 
 | Date | Pick | Why |
 |---|---|---|
+| 2026-12-23 | When Pidgin stops sending a feed, a bar says so and that feed's tracks fade at once, over the bar alone or a line in the header | Picked from three pictures |
 | 2026-12-23 | Roost asks with one sentence whose parts can be tapped ("Finish the sentence"), over one question at a time or a view to fix | Picked from three pictures; changing the view later means tapping the same sentence |
 | 2026-12-23 | The map and the list side by side, over map first or list first | Picked from three pictures; both are always visible, and tapping a row rings it on the map |
 

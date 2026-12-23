@@ -4,6 +4,9 @@
 use pidgin_core::{Envelope, Registry, Tri};
 use serde_json::Value;
 
+/// Who a line is from when it does not name a feed.
+pub const UNNAMED: &str = "pidgin";
+
 /// One thing a line said.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Heard {
@@ -37,6 +40,14 @@ pub fn recording(text: &str, registry: &Registry) -> Vec<Event> {
         .collect()
 }
 
+/// Read one line of a live feed. What has no arrival time of its own gets `now_ms`.
+pub fn live(text: &str, registry: &Registry, now_ms: u64) -> Vec<Event> {
+    line(text, registry)
+        .into_iter()
+        .map(|heard| Event { at_ms: received_ms(&heard).unwrap_or(now_ms), heard })
+        .collect()
+}
+
 fn received_ms(heard: &Heard) -> Option<u64> {
     match heard {
         Heard::Record(envelope) => match envelope.time.received_at {
@@ -55,9 +66,9 @@ fn line(text: &str, registry: &Registry) -> Vec<Heard> {
     };
     let report: Value = match serde_json::from_str(text) {
         Ok(v) => v,
-        Err(e) => return vec![reject("recording", "not_json", e.to_string())],
+        Err(e) => return vec![reject(UNNAMED, "not_json", e.to_string())],
     };
-    let feed = report["adapter"].as_str().unwrap_or("recording");
+    let feed = report["adapter"].as_str().unwrap_or(UNNAMED);
     let Some(outcomes) = report["outcomes"].as_array() else {
         // A live pidgin-adapt says what it lost: {"input", "dropped": n, "reason"}, or "skipped_bytes".
         let lost = ["dropped", "skipped_bytes"].into_iter().find_map(|k| Some((k, report[k].as_u64()?)));

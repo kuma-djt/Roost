@@ -4,10 +4,9 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpStream};
 use std::path::PathBuf;
-use std::time::Duration;
 
 use common::read;
-use roost::serve::{Roost, listen};
+use roost::serve::{Roost, is_pipe, listen};
 use roost::settings::{Settings, parse};
 use serde_json::{Value, json};
 
@@ -21,7 +20,7 @@ fn path(test: &str) -> PathBuf {
 }
 
 fn ask(roost: &Roost, method: &str, path: &str, body: &str, s: u64) -> (&'static str, Value) {
-    let a = roost.answer(method, path, body.as_bytes(), Duration::from_secs(s));
+    let a = roost.answer(method, path, body.as_bytes(), s * 1000);
     (a.status, serde_json::from_slice(&a.body).unwrap())
 }
 
@@ -31,28 +30,28 @@ fn names(v: &Value, keep: impl Fn(&Value) -> bool) -> Vec<&str> {
 
 #[test]
 fn the_demo_plays_three_feeds_and_fades_the_boat_that_goes_silent() {
-    let roost = Roost::new(read(DEMO), path("demo")).unwrap();
+    let roost = Roost::recording(read(DEMO), path("demo"), 0).unwrap();
     let (_, start) = ask(&roost, "GET", "/api/view", "", 0);
     assert_eq!(start["view"]["feeds"].as_array().unwrap().len(), 3);
     assert_eq!(start["view"]["tracks"].as_array().unwrap().len(), 10);
-    assert_eq!((&start["answered"], &start["ended"]), (&json!(false), &json!(false)));
+    assert_eq!((&start["answered"], &start["source"]["recording"]["ended"]), (&json!(false), &json!(false)));
     // LADY ANNE is last heard 30 s in; the fade is 120 s.
     assert!(names(&ask(&roost, "GET", "/api/view", "", 150).1, |t| t["quiet"] == true).is_empty());
     let (_, later) = ask(&roost, "GET", "/api/view", "", 151);
     assert_eq!(names(&later, |t| t["quiet"] == true), ["LADY ANNE"]);
     assert_eq!(later["view"]["rejected"][0]["count"], 1);
-    assert_eq!(ask(&roost, "GET", "/api/view", "", 180).1["ended"], true);
+    assert_eq!(ask(&roost, "GET", "/api/view", "", 180).1["source"]["recording"]["ended"], true);
 }
 
 #[test]
 fn a_saved_file_gives_a_second_node_the_same_view() {
     let settings = json!({"roost": 1, "show": ["ais"], "center": {"lat_deg": 10, "lon_deg": -30}, "range_km": 10, "fade_after_s": 60});
     let (first, second) = (path("first-node"), path("second-node"));
-    let roost = Roost::new(read(DEMO), first.clone()).unwrap();
+    let roost = Roost::recording(read(DEMO), first.clone(), 0).unwrap();
     let (status, saved) = ask(&roost, "PUT", "/api/settings", &settings.to_string(), 5);
     assert_eq!((status, &saved["answered"]), ("200 OK", &json!(true)));
     fs::copy(&first, &second).unwrap();
-    let other = Roost::new(read(DEMO), second.clone()).unwrap();
+    let other = Roost::recording(read(DEMO), second.clone(), 0).unwrap();
     assert_eq!(ask(&other, "GET", "/api/view", "", 5).1, saved);
     fs::remove_file(first).unwrap();
     fs::remove_file(second).unwrap();
@@ -62,7 +61,7 @@ fn a_saved_file_gives_a_second_node_the_same_view() {
 fn refused_settings_change_nothing() {
     let file = path("refused");
     Settings::default().save(&file).unwrap();
-    let roost = Roost::new(read(DEMO), file.clone()).unwrap();
+    let roost = Roost::recording(read(DEMO), file.clone(), 0).unwrap();
     let (_, before) = ask(&roost, "GET", "/api/view", "", 5);
     for (method, to) in [("PUT", "/api/settings"), ("POST", "/api/view")] {
         let (status, answer) = ask(&roost, method, to, r#"{"roost": 1}"#, 5);
@@ -77,7 +76,7 @@ fn refused_settings_change_nothing() {
 fn a_bad_file_on_disk_is_said_and_kept() {
     let file = path("bad");
     fs::write(&file, "{\"roost\": 1, \"sho\": \"all\"}").unwrap();
-    let roost = Roost::new(read(DEMO), file.clone()).unwrap();
+    let roost = Roost::recording(read(DEMO), file.clone(), 0).unwrap();
     let (_, v) = ask(&roost, "GET", "/api/view", "", 0);
     assert_eq!(v["answered"], false);
     assert!(v["refused"][0].as_str().unwrap().starts_with("sho: not a setting"));
@@ -90,7 +89,7 @@ fn only_this_machine_is_answered() {
     let listener = listen(0).unwrap();
     let at = listener.local_addr().unwrap();
     assert_eq!(at.ip(), Ipv4Addr::LOCALHOST);
-    std::thread::spawn(move || Roost::new(read(DEMO), path("wire")).unwrap().serve(&listener));
+    std::thread::spawn(move || Roost::recording(read(DEMO), path("wire"), 0).unwrap().serve(&listener));
     let send = |request: String| {
         let mut stream = TcpStream::connect(at).unwrap();
         stream.write_all(request.as_bytes()).unwrap();
@@ -112,4 +111,10 @@ fn only_this_machine_is_answered() {
         "PUT /api/settings HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Type: application/json\r\nContent-Length: 9999999\r\n\r\n"
     ));
     assert!(long.starts_with("HTTP/1.1 400"));
+}
+
+#[test]
+fn a_recording_given_as_a_live_feed_is_refused() {
+    let why = is_pipe("examples/demo.jsonl".as_ref()).unwrap_err().to_string();
+    assert!(why.contains("leave out --live"), "{why}");
 }
