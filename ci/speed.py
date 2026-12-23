@@ -176,7 +176,7 @@ new MutationObserver(async () => {
   const row = [...document.querySelectorAll('#rows tr')].find((r) => r.querySelector('button').title.endsWith('%s'));
   const km = row?.children[1].textContent;
   if (km && !(km in seen)) { seen[km] = 0; seen[km] = await shown(); }
-}).observe(document.getElementById('rows'), { childList: true });
+}).observe(document.getElementById('rows'), { childList: true, subtree: true, characterData: true });
 """ % PROBE
 
 
@@ -309,7 +309,7 @@ def measure(args, folder, count):
 
     # A tap, to the new answer drawn. Each waits for the page's own reply to it.
     tap = """(async () => { const all = []; for (let i = 0; i < 10; i++) { %s const t = Date.now(), old = answer;
-             %s while (answer === old || saving) await new Promise((d) => setTimeout(d, 1));
+             %s while (answer === old) await new Promise((d) => setTimeout(d, 1));
              all.push(await shown() - t); %s } return all; })()"""
     row["tap an answer, preview redrawn"] = ms(browser.run(
         "startAsking(); open = 'fade'; draw();" + tap % ("", "document.querySelector(`[data-key=s${i % 2 ? 300 : 60}]`).click();", "")))
