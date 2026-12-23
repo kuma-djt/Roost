@@ -1,0 +1,420 @@
+"use strict";
+// Draws what Roost answers. Ranges, bearings, fading and the settings rules are worked out in
+// Rust; this page only asks, draws and sends back the settings a person picked.
+
+const $ = (id) => document.getElementById(id);
+
+// What to call a feed, and its shape. A feed not listed here still shows, by its own name.
+const KINDS = {
+  adsb: { one: "Aircraft", many: "aircraft", shape: "aircraft" },
+  cat062: { one: "Radar track", many: "radar tracks", shape: "aircraft" },
+  ais: { one: "Boat", many: "boats", shape: "boat" },
+  mavlink: { one: "Drone", many: "drones", shape: "drone" },
+  klv: { one: "Video drone", many: "video drones", shape: "drone" },
+  meshcore: { one: "Mesh node", many: "mesh nodes", shape: "node" },
+  cot: { one: "TAK track", many: "TAK tracks", shape: "other" },
+};
+const kind = (feed) => KINDS[feed] ?? { one: feed, many: feed, shape: "other" };
+const SHAPES = {
+  aircraft: "M0 -11 L8 9 L0 4 L-8 9 Z",
+  boat: "M0 -11 C6 -5 6 4 5 9 L-5 9 C-6 4 -6 -5 0 -11 Z",
+  drone: "M0 -9 L9 0 L0 9 L-9 0 Z",
+  node: "M-6.5 -6.5 H6.5 V6.5 H-6.5 Z",
+  other: "M0 -8 A8 8 0 1 1 0 8 A8 8 0 1 1 0 -8 Z",
+};
+const TURNS = new Set(["aircraft", "boat"]);
+
+let answer = null; // the last good answer from Roost
+let draft = null; // the settings being asked about, or null while looking at the view
+let open = "show"; // the question that is open
+let typed = null; // a node position being typed: { lat, lon } as text
+let picked = null; // the track picked on the map or in the list
+let asked = 0; // counts requests, so a slow answer never overwrites a newer one
+let saving = false; // no refresh goes out while settings are being saved, or it would hide the reply
+
+// ---- Talking to Roost
+
+async function ask(method, path, settings) {
+  const turn = ++asked;
+  let reply, body;
+  try {
+    reply = await fetch(path, {
+      method,
+      headers: settings && { "Content-Type": "application/json" },
+      body: settings && JSON.stringify(settings),
+    });
+    body = await reply.json();
+  } catch {
+    trouble("Roost has stopped answering. What you see is no longer up to date. Start Roost again on this machine.");
+    return false;
+  }
+  if (turn !== asked) return false;
+  if (!reply.ok) {
+    trouble(body.problems.join("\n"));
+    return false;
+  }
+  answer = body;
+  trouble(
+    body.refused.length
+      ? `The settings file was not used:\n${body.refused.join("\n")}\nIt is kept as it is until you press Show my view.`
+      : "",
+  );
+  return true;
+}
+
+const refresh = () => (draft ? ask("POST", "/api/view", draft) : ask("GET", "/api/view"));
+
+async function tick() {
+  if (!saving && (await refresh())) {
+    if (!draft && !answer.answered) startAsking();
+    draw();
+  }
+  setTimeout(tick, 1000);
+}
+
+function trouble(text) {
+  $("trouble").textContent = text;
+  $("trouble").hidden = !text;
+}
+
+// ---- Small builders
+
+function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attributes)) {
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  node.append(...children);
+  return node;
+}
+
+function svg(tag, attributes = {}, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
+  node.append(...children);
+  return node;
+}
+
+/** Redraw a part of the page without losing the keyboard's place in it. */
+function replace(parent, ...children) {
+  const key = parent.contains(document.activeElement) && document.activeElement.dataset.key;
+  parent.replaceChildren(...children);
+  if (key) parent.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+}
+
+const nameOf = (t) => t.name ?? `${kind(t.feed).one} ${t.native_id}`;
+const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const km = (n) => (n < 100 ? n.toFixed(1) : n.toFixed(0)) + " km";
+const age = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s` : `${Math.floor(s / 3600)} h`);
+const and = (words) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
+
+// ---- The sentence and its questions
+
+const QUESTIONS = ["show", "range", "center", "fade"];
+
+function startAsking() {
+  draft = answer.settings;
+  open = "show";
+  typed = null;
+}
+
+const words = {
+  show: () => (draft.show === "all" ? "everything" : and(draft.show.map((f) => kind(f).many))),
+  range: () => (draft.range_km === "fit" ? "any distance" : `${draft.range_km} km`),
+  center: () => {
+    if (draft.center === "middle") return "the middle of the tracks";
+    if (!draft.center.follow) return "this node";
+    const track = answer.view.tracks.find((t) => t.id === draft.center.follow);
+    return track ? nameOf(track) : draft.center.follow;
+  },
+  fade: () => (draft.fade_after_s % 60 ? `${draft.fade_after_s} seconds` : count(draft.fade_after_s / 60, "minute")),
+};
+
+function set(change) {
+  draft = { ...draft, ...change };
+  draw();
+  refresh().then((ok) => ok && draw());
+}
+
+function blank(name) {
+  const attributes = { class: "blank", "data-key": name, "aria-expanded": open === name, "aria-controls": "question" };
+  return el("button", { ...attributes, onclick: () => ((open = name), draw()) }, words[name]());
+}
+
+function choice(key, title, detail, on, pick) {
+  return el("button", { class: "choice", "data-key": key, "aria-pressed": on, onclick: pick }, el("strong", {}, title), el("span", {}, detail));
+}
+
+const questions = {
+  show: {
+    text: "What do you want to see?",
+    choices() {
+      const every = answer.view.feeds;
+      const toggle = (feed) => {
+        const now = draft.show === "all" ? [] : draft.show;
+        const next = every.map((f) => f.feed).filter((f) => now.includes(f) !== (f === feed));
+        set({ show: next.length ? next : "all" });
+      };
+      return [
+        choice("all", "Everything", count(every.reduce((n, f) => n + f.tracks, 0), "track"), draft.show === "all", () => set({ show: "all" })),
+        ...every.map((f) => {
+          const many = kind(f.feed).many;
+          const detail = f.hearing ? count(f.tracks, "track") : "not heard now";
+          return choice(f.feed, many[0].toUpperCase() + many.slice(1), detail, draft.show !== "all" && draft.show.includes(f.feed), () => toggle(f.feed));
+        }),
+      ];
+    },
+  },
+  range: {
+    text: "How far out do you want to see?",
+    choices() {
+      // Round distances, up to the first that holds everything heard.
+      const far = answer.view.tracks.map((t) => t.range_km ?? 0);
+      const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500];
+      const last = steps.findIndex((s) => s >= Math.max(0, ...far));
+      const end = last < 0 ? steps.length : Math.max(last + 1, 3);
+      const offer = new Set(steps.slice(end - 3, end));
+      if (draft.range_km !== "fit") offer.add(draft.range_km);
+      return [
+        ...[...offer].sort((a, b) => a - b).map((r) => choice(`km${r}`, `${r} km`, count(far.filter((d) => d <= r).length, "track"), draft.range_km === r, () => set({ range_km: r }))),
+        choice("fit", "Any distance", "Fits them all", draft.range_km === "fit", () => set({ range_km: "fit" })),
+      ];
+    },
+  },
+  center: {
+    text: "Where is the middle of your map?",
+    choices() {
+      const { center } = draft;
+      const here = typed || center.lat_deg !== undefined;
+      const tracks = [...answer.view.tracks].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+      const parts = [
+        choice("middle", "The middle of the tracks", "Moves as they move", center === "middle" && !typed, () => ((typed = null), set({ center: "middle" }))),
+        choice("here", "This node", "You type where it is", Boolean(here), () => {
+          typed = { lat: String(center.lat_deg ?? ""), lon: String(center.lon_deg ?? "") };
+          draw();
+          document.querySelector("[data-key=lat]").focus();
+        }),
+      ];
+      if (tracks.length) {
+        parts.push(choice("follow", "One of the tracks", "The map follows it", Boolean(center.follow) && !typed, () => ((typed = null), set({ center: { follow: tracks[0].id } }))));
+      }
+      if (here) parts.push(typeNode());
+      else if (center.follow) parts.push(pickTrack(tracks));
+      return parts;
+    },
+  },
+  fade: {
+    text: "When should a track that has gone silent fade?",
+    choices: () =>
+      [...new Set([60, 120, 300, 600, draft.fade_after_s])].sort((a, b) => a - b).map((s) =>
+        choice(`s${s}`, s % 60 ? `${s} seconds` : count(s / 60, "minute"), "after it was last heard", draft.fade_after_s === s, () => set({ fade_after_s: s })),
+      ),
+  },
+};
+
+function typeNode() {
+  const at = typed ?? { lat: String(draft.center.lat_deg), lon: String(draft.center.lon_deg) };
+  const box = (key, label, example) =>
+    el("label", {}, label, el("input", {
+      "data-key": key, value: at[key], placeholder: example, inputmode: "text", autocomplete: "off",
+      oninput: (e) => {
+        typed = { ...at, ...typed, [key]: e.target.value };
+        const [lat, lon] = [typed.lat, typed.lon].map((v) => (v.trim() ? Number(v) : NaN));
+        const good = Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+        if (good) set({ center: { lat_deg: lat, lon_deg: lon } });
+        $("typed-help").textContent = good ? "The map is using this position." : TYPE_HELP;
+      },
+    }));
+  return el("div", { class: "typed" }, box("lat", "Latitude", "10.0"), box("lon", "Longitude", "-30.0"),
+    el("p", { id: "typed-help" }, draft.center.lat_deg === undefined ? TYPE_HELP : "The map is using this position."));
+}
+const TYPE_HELP = "Type both in decimal degrees. South and west are negative.";
+
+function pickTrack(tracks) {
+  const select = el("select", { "data-key": "track", onchange: (e) => set({ center: { follow: e.target.value } }) },
+    ...tracks.map((t) => el("option", { value: t.id }, nameOf(t))));
+  if (!tracks.some((t) => t.id === draft.center.follow)) select.prepend(el("option", { value: draft.center.follow }, `${draft.center.follow} (not heard)`));
+  select.value = draft.center.follow;
+  return el("div", { class: "typed" }, el("label", {}, "Track", select));
+}
+
+function drawAsk() {
+  replace($("sentence"), "Show me ", blank("show"), " within ", blank("range"), " of ", blank("center"), " and fade anything not heard for ", blank("fade"));
+  // Someone typing or choosing from a list is not interrupted by the next answer.
+  if (!["INPUT", "SELECT"].includes(document.activeElement.tagName) || $("question").dataset.open !== open) {
+    $("question").dataset.open = open;
+    $("question-text").textContent = questions[open].text;
+    replace($("choices"), ...questions[open].choices());
+  }
+  $("next").hidden = open === QUESTIONS.at(-1);
+  drawMap($("preview"), false);
+}
+
+// ---- The map
+
+/** Ring distances: a round step that gives three to five rings. */
+function rings(radius) {
+  const unit = 10 ** Math.floor(Math.log10(radius / 3));
+  const step = [1, 2, 5, 10].map((m) => m * unit).findLast((s) => radius / s >= 3);
+  return Array.from({ length: Math.floor(radius / step + 1e-9) }, (_, i) => Number(((i + 1) * step).toPrecision(3)));
+}
+
+function symbol(track) {
+  const { shape } = kind(track.feed);
+  return svg("path", { class: "sym", d: SHAPES[shape], transform: `rotate(${TURNS.has(shape) ? (track.course_deg ?? 0) : 0})` });
+}
+
+function drawMap(box, labels) {
+  const { center, radius_km: radius, tracks } = answer.view;
+  const { width: w, height: h } = box.getBoundingClientRect();
+  if (!w || !h) return;
+  if (!center) {
+    const follow = answer.settings.center.follow;
+    const why = follow ? `${follow} has not been heard with a position yet, so the map has no middle.` : "Listening. Nothing with a position has been heard yet.";
+    return replace(box, el("p", {}, why));
+  }
+  const [cx, cy] = [w / 2, h / 2];
+  const scale = (Math.min(w, h) / 2 - 30) / radius;
+  const text = (x, y, words, more = {}) => svg("text", { x, y, ...more }, words);
+  const picture = svg("svg", { role: "img", "aria-label": "Map of the tracks, north up. The list beside it has the same tracks." });
+  picture.append(svg("path", { class: "ring", d: `M${cx} 0 V${h} M0 ${cy} H${w}` }));
+  const taken = []; // boxes already drawn on, so names never cover each other
+  for (const r of rings(radius)) {
+    picture.append(svg("circle", { class: "ring", cx, cy, r: r * scale }));
+    picture.append(text(cx, cy + r * scale + 4, `${r} km`, { class: "scale", "text-anchor": "middle" }));
+    taken.push({ x: cx - 22, y: cy + r * scale - 9, w: 44, h: 18 });
+  }
+  picture.append(text(cx + 8, 20, "North"));
+
+  const free = (b) => taken.every((t) => b.x + b.w < t.x || t.x + t.w < b.x || b.y + b.h < t.y || t.y + t.h < b.y);
+  const follow = answer.settings.center.follow;
+  if (!follow) {
+    const own = answer.settings.center !== "middle";
+    picture.append(svg("circle", { class: "here", cx, cy, r: 6 }));
+    if (own) picture.append(text(cx - 11, cy + 5, "You", { "text-anchor": "end" }));
+    taken.push({ x: cx - (own ? 42 : 8), y: cy - 9, w: own ? 50 : 16, h: 18 });
+  }
+  const placed = tracks.filter((t) => t.inside).map((t) => {
+    const a = (t.bearing_deg * Math.PI) / 180;
+    return { t, x: cx + t.range_km * scale * Math.sin(a), y: cy - t.range_km * scale * Math.cos(a) };
+  });
+  for (const { x, y } of placed) taken.push({ x: x - 9, y: y - 9, w: 18, h: 18 });
+  for (const { t, x, y } of placed) {
+    const group = svg("g", { class: `track${t.quiet ? " quiet" : ""}`, transform: `translate(${x} ${y})` });
+    if (t.course_deg !== null && t.speed_mps !== null) {
+      const a = (t.course_deg * Math.PI) / 180;
+      const far = 14 + Math.min(t.speed_mps, 210) * 0.16;
+      group.append(svg("path", { class: "course", d: `M0 0 l${far * Math.sin(a)} ${-far * Math.cos(a)}` }));
+    }
+    if (labels && t.id === picked) group.append(svg("circle", { class: "picked-ring", r: 21 }));
+    group.append(symbol(t), svg("circle", { r: 22, fill: "transparent" }));
+    group.addEventListener("click", () => pick(t.id));
+    picture.append(group);
+  }
+  if (labels) {
+    // The picked track's name goes first, so it always has room.
+    for (const { t, x, y } of placed.sort((a, b) => (b.t.id === picked) - (a.t.id === picked))) {
+      const name = nameOf(t);
+      const gap = t.id === picked ? 26 : 16;
+      const long = name.length * 9.5 + 4;
+      const [right, left, below, above] = [
+        { x: x + gap, y: y - 9 }, { x: x - gap - long, y: y - 9, anchor: "end" },
+        { x: x - long / 2, y: y + gap - 4, anchor: "middle" }, { x: x - long / 2, y: y - gap - 16, anchor: "middle" },
+      ].map((s) => ({ ...s, w: long, h: 18 }));
+      const east = t.course_deg > 45 && t.course_deg < 135; // its course line runs to the right
+      const spot = (east ? [below, above, left, right] : [right, left, below, above]).find(
+        (s) => s.x > 0 && s.x + long < w && s.y > 0 && s.y + 18 < h && free(s),
+      );
+      if (!spot) continue; // the list still names it
+      taken.push(spot);
+      const at = spot.x + { end: long, middle: long / 2 }[spot.anchor] || spot.x;
+      picture.append(text(at, spot.y + 14, name, { "text-anchor": spot.anchor ?? "start" }));
+    }
+  }
+  replace(box, picture);
+}
+
+// ---- The list
+
+function pick(id) {
+  picked = picked === id ? null : id;
+  draw();
+}
+
+const STATES = { unknown: "not known", absent: "not sent", withheld: "held back" };
+
+function row(t) {
+  const height = typeof t.height === "string" ? STATES[t.height] : `${Math.round(t.height.known.value_m).toLocaleString("en")} m ${t.height.known.reference ?? ""}`;
+  const cell = (words, soft, name = "") => el("td", { class: `${name}${soft ? " soft" : ""}` }, words);
+  const icon = svg("svg", { width: 24, height: 24, viewBox: "-12 -12 24 24", "aria-hidden": true, class: t.quiet ? "quiet" : "" }, symbol({ ...t, course_deg: 0 }));
+  return el("tr", { class: t.id === picked ? "picked" : "" },
+    el("th", { scope: "row" }, el("button", { class: "row-button", "data-key": t.id, "aria-pressed": t.id === picked, title: `${kind(t.feed).one}, ${t.id}`, onclick: () => pick(t.id) }, icon, el("span", {}, nameOf(t)))),
+    cell(t.range_km === null ? "–" : km(t.range_km), false),
+    cell(t.bearing_deg === null ? "–" : `${String(Math.round(t.bearing_deg) % 360).padStart(3, "0")}°`, false),
+    cell(height, typeof t.height === "string", "height"),
+    cell(age(t.age_s), t.quiet));
+}
+
+function drawLook() {
+  const { tracks, feeds, no_position: lost, not_tracks: other, rejected } = answer.view;
+  const { show } = answer.settings;
+  const missing = feeds.filter((f) => !f.hearing && show !== "all" && show.includes(f.feed)).map((f) => kind(f.feed).many);
+  $("hearing").textContent = [
+    answer.ended ? "Recording ended" : "Playing a recording",
+    `hearing ${count(feeds.filter((f) => f.hearing).length, "feed")}`,
+    ...(missing.length ? [`not hearing ${and(missing)}`] : []),
+  ].join(", ");
+  drawMap($("map"), true);
+  replace($("rows"), ...tracks.filter((t) => t.inside).map(row));
+  const outside = tracks.filter((t) => !t.inside).length;
+  const refused = rejected.reduce((n, r) => n + r.count, 0);
+  const notes = [
+    outside && `${count(outside, "track")} farther out than ${answer.settings.range_km} km.`,
+    lost && `${lost} heard with no position.`,
+    other && `${other} heard that ${other === 1 ? "is not a track" : "are not tracks"}.`,
+    refused && `${count(refused, "message")} rejected.`,
+  ].filter(Boolean);
+  replace($("note"), notes.join(" ") + " ", ...(refused ? [el("button", { class: "quiet-button", "data-key": "why", onclick: showWhy }, "See why")] : []));
+}
+
+function showWhy() {
+  $("reasons").replaceChildren(...answer.view.rejected.map((r) =>
+    el("li", {}, el("strong", {}, `${r.count} from ${r.feed}: ${r.code.replaceAll("_", " ")}`), el("br"), r.detail)));
+  $("why").showModal();
+}
+
+function draw() {
+  $("ask").hidden = !draft;
+  $("look").hidden = Boolean(draft);
+  if (draft) drawAsk();
+  else drawLook();
+}
+
+// ---- Buttons that are always there
+
+$("next").addEventListener("click", () => {
+  open = QUESTIONS[QUESTIONS.indexOf(open) + 1];
+  draw();
+});
+$("show-view").addEventListener("click", async () => {
+  saving = true;
+  const saved = await ask("PUT", "/api/settings", draft);
+  saving = false;
+  if (saved) {
+    draft = null;
+    draw();
+  }
+});
+$("change").addEventListener("click", () => {
+  startAsking();
+  draw();
+});
+function night(on) {
+  document.documentElement.classList.toggle("night", on);
+  $("night").textContent = on ? "Day" : "Night";
+}
+$("night").addEventListener("click", () => night(!document.documentElement.classList.contains("night")));
+night(matchMedia("(prefers-color-scheme: dark)").matches);
+addEventListener("resize", () => answer && draw());
+tick();

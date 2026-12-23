@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roost</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<p id="trouble" role="alert" hidden></p>
+
+<main id="ask" hidden>
+  <div class="ask-side">
+    <div class="wordmark">Roost</div>
+    <h1 id="sentence"></h1>
+    <section id="question" aria-live="polite">
+      <h2 id="question-text"></h2>
+      <div id="choices"></div>
+      <button id="next" class="quiet-button">Next question</button>
+    </section>
+    <div class="finish">
+      <button id="show-view" class="main-button">Show my view</button>
+      <span>Tap any coloured words to change them.</span>
+    </div>
+  </div>
+  <div class="map" id="preview"></div>
+</main>
+
+<main id="look" hidden>
+  <header>
+    <div class="wordmark">Roost</div>
+    <div class="header-side">
+      <span id="hearing"></span>
+      <button id="night" class="quiet-button">Night</button>
+      <button id="change" class="outline-button">Change this view</button>
+    </div>
+  </header>
+  <div class="both">
+    <div class="map" id="map"></div>
+    <section class="list" aria-label="Tracks, nearest first">
+      <table>
+        <thead><tr>
+          <th scope="col">Name</th><th scope="col">Range</th><th scope="col">Bearing</th>
+          <th scope="col" class="height">Height</th><th scope="col">Last heard</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="note"></p>
+    </section>
+  </div>
+</main>
+
+<dialog id="why" aria-labelledby="why-title">
+  <h2 id="why-title">What was rejected</h2>
+  <ul id="reasons"></ul>
+  <form method="dialog"><button class="outline-button">Close</button></form>
+</dialog>
+</body>
+</html>

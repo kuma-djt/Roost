@@ -1,0 +1,140 @@
+/* Tracks are told apart by shape. Blue, red, green and yellow mean friend or foe on a military map, so
+   nothing here uses them; the one accent marks what a person can change or has picked. */
+@font-face { font-family: Atkinson; font-weight: 400; src: url(/atkinson-400.woff2); }
+@font-face { font-family: Atkinson; font-weight: 700; src: url(/atkinson-700.woff2); }
+@font-face { font-family: Atkinson; font-weight: 800; src: url(/atkinson-800.woff2); }
+
+:root {
+  --paper: #e4ebe6; --panel: #f7f9f7; --ink: #12201a; --muted: #4a5951; --line: #b4c1b9;
+  --mark: #a0125a; --on-mark: #ffffff; --tint: #f6e3ec;
+}
+:root.night {
+  --paper: #16221d; --panel: #1d2b25; --ink: #dde7e0; --muted: #a0b2a8; --line: #3d4f46;
+  --mark: #f294c0; --on-mark: #2a0a1a; --tint: #3a2430;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; height: 100vh; display: flex; flex-direction: column;
+  font: 16px/1.4 Atkinson, system-ui, sans-serif; font-variant-numeric: tabular-nums;
+  background: var(--panel); color: var(--ink);
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+h1, h2 { margin: 0; }
+.wordmark { font-size: 24px; font-weight: 800; }
+.main-button, .outline-button {
+  min-height: 48px; padding: 0 22px; border: 2px solid var(--mark); border-radius: 6px; font-size: 18px; font-weight: 700;
+}
+.main-button { background: var(--mark); color: var(--on-mark); }
+.outline-button { background: transparent; color: var(--mark); }
+.quiet-button {
+  min-height: 48px; padding: 0 8px; border: 0; background: transparent; color: var(--mark);
+  font-size: 17px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px;
+}
+#trouble { margin: 0; padding: 12px 24px; background: var(--ink); color: var(--panel); white-space: pre-line; }
+
+#ask { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 740fr) minmax(0, 540fr); }
+.ask-side { padding: 40px 44px; display: flex; flex-direction: column; gap: 24px; overflow-y: auto; }
+#sentence { font-size: 38px; line-height: 1.85; font-weight: 400; }
+.blank {
+  padding: 0 8px; border: 0; border-bottom: 4px solid var(--mark); border-radius: 4px 4px 0 0;
+  background: var(--tint); color: var(--mark); font-weight: 800; line-height: 1.35; text-align: left;
+}
+.blank[aria-expanded="true"] { background: var(--mark); color: var(--on-mark); }
+#question { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+#question-text { font-size: 18px; }
+#choices { display: flex; flex-wrap: wrap; gap: 12px; }
+.choice {
+  min-width: 144px; min-height: 76px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.choice[aria-pressed="true"] { border: 3px solid var(--mark); padding: 6px 12px; background: var(--tint); }
+.choice strong { font-size: 20px; }
+.choice span { font-size: 15px; color: var(--muted); }
+.typed { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.typed label { display: flex; flex-direction: column; gap: 4px; font-size: 15px; color: var(--muted); }
+.typed input, .typed select {
+  min-height: 48px; width: 200px; padding: 0 12px; border: 1px solid var(--muted); border-radius: 6px;
+  background: var(--panel); color: var(--ink); font-size: 18px;
+}
+.typed p { margin: 0; flex-basis: 100%; color: var(--muted); }
+.finish {
+  position: sticky; bottom: -40px; margin-top: auto; padding: 12px 0; background: var(--panel);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; color: var(--muted);
+}
+
+#look { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+header {
+  min-height: 64px; padding: 8px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.header-side { display: flex; align-items: center; gap: 12px 20px; color: var(--muted); }
+.both { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 700fr) minmax(0, 580fr); }
+.map { position: relative; min-height: 0; overflow: hidden; background: var(--paper); }
+.map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map > p { position: absolute; inset: 0; margin: auto; padding: 24px; width: fit-content; height: fit-content; max-width: 32em; font-size: 20px; }
+.list { padding: 8px 16px; border-left: 1px solid var(--line); overflow-y: auto; }
+
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
+th, td { height: 43px; padding: 0 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); font-weight: 400; }
+thead th { position: sticky; top: -8px; font-size: 15px; font-weight: 700; color: var(--muted); background: var(--panel); border-bottom: 2px solid var(--ink); }
+th:first-child { text-align: left; }
+tbody th { padding: 0; width: 34%; max-width: 0; }
+.row-button {
+  width: 100%; min-height: 43px; padding: 0 8px; border: 0; background: transparent; font-weight: 700;
+  display: flex; align-items: center; gap: 8px; text-align: left;
+}
+.row-button span { overflow: hidden; text-overflow: ellipsis; }
+.row-button svg { flex: none; }
+tr.picked > * { background: var(--tint); }
+.soft { color: var(--muted); }
+#note { margin: 0; padding: 12px 8px; font-size: 15px; color: var(--muted); }
+#note button { min-height: 0; padding: 0; font-size: 15px; }
+
+.sym { fill: var(--ink); stroke: var(--ink); stroke-width: 1.8; stroke-linejoin: round; }
+.quiet .sym { fill: var(--paper); }
+.row-button .quiet .sym { fill: var(--panel); }
+.course { stroke: var(--ink); stroke-width: 1.6; }
+.quiet .course { stroke-dasharray: 3 3; }
+.ring { fill: none; stroke: var(--line); stroke-width: 1.4; }
+.here { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+.picked-ring { fill: none; stroke: var(--mark); stroke-width: 3; }
+.map text { fill: var(--ink); font-size: 15px; font-weight: 700; stroke: var(--paper); stroke-width: 4; paint-order: stroke; }
+.map text.scale { fill: var(--muted); font-size: 13px; font-weight: 400; stroke-width: 6; }
+.map g.track { cursor: pointer; }
+
+dialog { max-width: 640px; padding: 28px; border: 1px solid var(--ink); border-radius: 8px; background: var(--panel); color: var(--ink); }
+dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+dialog ul { margin: 16px 0 24px; padding: 0; list-style: none; }
+dialog li { padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+
+@media (max-width: 1000px) {
+  .height { display: none; }
+  #sentence { font-size: 30px; }
+  .ask-side { padding: 20px 24px; gap: 16px; }
+  .finish { bottom: -20px; }
+  .both { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  header { padding: 4px 16px; min-height: 56px; }
+  .list { padding: 8px 4px; }
+  th, td { padding: 0 6px; }
+  .row-button { gap: 4px; padding: 0 4px; font-size: 15px; }
+  tbody th { width: 40%; }
+}
+/* The Raspberry Pi's own touch screen is 800 by 480. */
+@media (max-height: 560px) {
+  #sentence { font-size: 24px; line-height: 1.7; }
+  .ask-side { padding: 12px 24px; gap: 10px; }
+  .finish { bottom: -12px; padding: 8px 0; }
+  .finish span { display: none; }
+  .choice { min-width: 104px; min-height: 60px; }
+}
+@media (max-width: 640px) {
+  #ask { grid-template-columns: minmax(0, 1fr); }
+  #preview { display: none; }
+  .both { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .list { border-left: 0; border-top: 1px solid var(--line); }
+  header, .header-side { flex-wrap: wrap; }
+}
