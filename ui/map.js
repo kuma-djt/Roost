@@ -20,9 +20,10 @@ async function piece(path) {
   return new Uint8Array(await reply.arrayBuffer());
 }
 
-/** A map file and the tiles of it already asked for. */
+/** A map file and the tiles of it already asked for. Calls `changed` once all it was waiting for have come. */
 export class Source {
-  constructor(opening) {
+  constructor(opening, changed) {
+    this.changed = changed;
     this.file = null;
     this.problem = null;
     this.tiles = new Map();
@@ -34,7 +35,7 @@ export class Source {
   }
   arrived() {
     this.waiting--;
-    if (!this.waiting) changed();
+    if (!this.waiting) this.changed();
   }
   /** The tiles that are here; the rest are asked for, and drawn when they come. */
   take(wanted) {
@@ -64,7 +65,10 @@ export class Source {
 
 let changed = () => {};
 let version = 0; // goes up when something new can be drawn
-const outline = new Source(piece("/outline.pmtiles").then((all) => openMap(async (at, length) => all.subarray(at, at + length), all.length)));
+const waiting = () => [outline, ...streets.values()].some((s) => s.waiting);
+// Drawn again once, when the last of what was asked for has come, not for each file.
+const source = (opening) => new Source(opening, () => waiting() || changed());
+const outline = source(piece("/outline.pmtiles").then((all) => openMap(async (at, length) => all.subarray(at, at + length), all.length)));
 const streets = new Map(); // by path and size, so a file still being copied is opened again
 const drawn = new WeakMap(); // the last picture in each box
 const next = new WeakMap(); // the look each box is about to be drawn with
@@ -78,23 +82,27 @@ export function background(box, view, files, redraw) {
   const here = files.map((f) => ({ ...f, key: `${f.path} ${f.bytes}` }));
   for (const key of streets.keys()) if (!here.some((f) => f.key === key)) streets.delete(key);
   for (const { key, path, bytes } of here) {
-    if (!streets.has(key)) streets.set(key, new Source(openMap((at, length) => piece(`${path}/${at}/${length}`), bytes)));
+    if (!streets.has(key)) streets.set(key, source(openMap((at, length) => piece(`${path}/${at}/${length}`), bytes)));
   }
   const { center, ...rest } = view;
   const look = JSON.stringify([rest, devicePixelRatio]);
   const key = JSON.stringify([look, version, here.map((f) => f.key)]);
   let last = drawn.get(box);
   let shift = last?.key === key ? moved(last.center, view) : null;
-  if (!shift && last?.look !== look && next.get(box) !== look) {
+  const sources = here.map((f) => ({ name: f.name, source: streets.get(f.key) }));
+  const fresh = !shift && last?.look !== look;
+  const tiles = shift ? null : gather(view, sources);
+  if (fresh && (next.get(box) !== look || waiting())) {
     // Someone asked for a new look at the map. Drawing the ground is slow, so what they tapped shows
-    // first, over the last picture if it is still in the right place.
+    // first, over the last picture if it is still in the right place. The ground is drawn after that,
+    // when its tiles are here.
+    if (next.get(box) !== look) requestAnimationFrame(() => setTimeout(redraw));
     next.set(box, look);
-    requestAnimationFrame(() => setTimeout(redraw));
     const fits = last && ["scale", "w", "h"].every((k) => last.view[k] === view[k]);
     shift = fits ? moved(last.center, view) : null;
     if (!shift) return { canvas: sea(view), places: [], notes: [], credit: "" };
   } else if (!shift) {
-    last = { key, look, view, center, ...paint(view, here.map((f) => ({ name: f.name, source: streets.get(f.key) }))) };
+    last = { key, look, view, center, ...paint(tiles, sources) };
     drawn.set(box, last);
     next.delete(box);
     shift = [0, 0];
@@ -125,9 +133,22 @@ function sea({ w, h }) {
   return canvas;
 }
 
-function paint(box, files) {
+/** The tiles for a view and the spare edge round it. Those not here yet are asked for. */
+function gather(box, files) {
   const view = { ...box, w: box.w + 2 * SPARE, h: box.h + 2 * SPARE };
-  const { center, w, h } = view;
+  const { center } = view;
+  const covers = ({ west, south, east, north }) => center.lon_deg >= west && center.lon_deg <= east && center.lat_deg >= south && center.lat_deg <= north;
+  const [street] = files
+    .map((f) => f.source)
+    .filter((s) => s.file && covers(s.file))
+    .sort((a, b) => b.file.maxZoom - a.file.maxZoom);
+  const under = outline.file ? outline.take(tilesFor(outline.file, view)) : [];
+  const over = street ? street.take(tilesFor(street.file, view)) : [];
+  return { view, street, under, over };
+}
+
+function paint({ view, street, under, over }, files) {
+  const { w, h } = view;
   const canvas = document.createElement("canvas");
   canvas.width = w * devicePixelRatio;
   canvas.height = h * devicePixelRatio;
@@ -142,14 +163,6 @@ function paint(box, files) {
 
   g.fillStyle = colour("water");
   g.fillRect(0, 0, w, h);
-  const covers = ({ west, south, east, north }) => center.lon_deg >= west && center.lon_deg <= east && center.lat_deg >= south && center.lat_deg <= north;
-  const [street] = files
-    .map((f) => f.source)
-    .filter((s) => s.file && covers(s.file))
-    .sort((a, b) => b.file.maxZoom - a.file.maxZoom);
-
-  const under = outline.file ? outline.take(tilesFor(outline.file, view)) : [];
-  const over = street ? street.take(tilesFor(street.file, view)) : [];
   land(g, at, under, colour);
   coast(g, at, under, colour);
   // A street tile replaces the outline below it, sea and all.

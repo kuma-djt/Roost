@@ -140,8 +140,26 @@ test("a file that is not a street map is refused with a reason", async () => {
   await assert.rejects(not(all.subarray(0, all.length - 1)), /not all here/);
 });
 
+test("new tiles are told of once, when the last one asked for is in", async () => {
+  const come = [];
+  let told = 0;
+  const source = new Source(Promise.resolve({ tile: () => new Promise((done) => come.push(done)) }), () => told++);
+  const settle = () => new Promise((done) => setTimeout(done));
+  await settle();
+  assert.equal(told, 1); // the file itself
+  const tiles = [0, 1].map((x) => ({ z: 1, x, y: 0, across: x }));
+  source.take(tiles);
+  come[0]({});
+  await settle();
+  assert.equal(told, 1);
+  come[1]({});
+  await settle();
+  assert.equal(told, 2);
+  assert.equal(source.take(tiles).length, 2);
+});
+
 test("a map that keeps moving holds a bounded number of tiles, and the ones in view", async () => {
-  const source = new Source(Promise.resolve({ tile: async (z, x) => ({ x }) }));
+  const source = new Source(Promise.resolve({ tile: async (z, x) => ({ x }) }), () => {});
   const settle = () => new Promise((done) => setTimeout(done));
   await settle();
   const view = (from) => [0, 1, 2].map((i) => ({ z: 12, x: from + i, across: from + i, y: 0 }));
