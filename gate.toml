@@ -15,6 +15,7 @@ run = [
   "cargo fmt --check",
   "cargo clippy --locked --all-targets -- -D warnings",
   "cargo test --locked",
+  "node --test tests/map.test.mjs",
   "ci/kitchen.sh fetch && python3 .kitchen/kitchen/check.py .",
 ]
 
