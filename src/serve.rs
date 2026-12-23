@@ -6,9 +6,9 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use pidgin_core::Registry;
 use serde_json::{Value, json};
@@ -19,6 +19,8 @@ use crate::tracks::Tracks;
 
 const MAX_BODY: u64 = 64 * 1024;
 const MAX_HEAD: u64 = 16 * 1024;
+/// The longest a page waits for news. Its ages count seconds, so it needs an answer that often.
+const HOLD: Duration = Duration::from_secs(1);
 
 const FILES: &[(&str, &str, &[u8])] = &[
     ("/", "text/html; charset=utf-8", include_bytes!("../ui/index.html")),
@@ -33,6 +35,8 @@ const FILES: &[(&str, &str, &[u8])] = &[
 pub struct Roost {
     path: PathBuf,
     state: Mutex<State>,
+    /// Told whenever `State::version` goes up.
+    changed: Condvar,
 }
 
 /// Where the records come from.
@@ -54,6 +58,8 @@ struct Pipe {
 struct State {
     source: Source,
     tracks: Tracks,
+    /// Goes up with everything heard, stopped or saved, so a page can ask for what came after.
+    version: u64,
     settings: Option<Settings>,
     /// Why the settings file on disk was refused, until a good one replaces it.
     refused: Vec<String>,
@@ -89,7 +95,8 @@ impl Roost {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (None, Vec::new()),
             Err(e) => return Err(e),
         };
-        Ok(Roost { path, state: Mutex::new(State { source, tracks: Tracks::default(), settings, refused }) })
+        let state = State { source, tracks: Tracks::default(), version: 0, settings, refused };
+        Ok(Roost { path, state: Mutex::new(state), changed: Condvar::new() })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -107,6 +114,7 @@ impl Roost {
         loop {
             let ended = self.until_closed(n, &path, registry);
             self.state().stop(n);
+            self.changed.notify_all();
             ended?;
             // Opening a named pipe waits for a program to fill it; a shell's <(command) is over at once.
             thread::sleep(Duration::from_secs(1));
@@ -119,9 +127,25 @@ impl Roost {
         while pipe.read_until(b'\n', &mut line)? > 0 {
             let events = read::live(&String::from_utf8_lossy(&line), registry, now_ms());
             self.state().hear(n, &events);
+            self.changed.notify_all();
             line.clear();
         }
         Ok(())
+    }
+
+    /// Wait until there is something newer than `version`, or [`HOLD`] has passed. Others are
+    /// answered meanwhile: waiting gives up the lock.
+    fn wait(&self, version: u64) {
+        let until = Instant::now() + HOLD;
+        let mut state = self.state();
+        loop {
+            let next = state.play(now_ms());
+            let left = until.saturating_duration_since(Instant::now());
+            if state.version != version || left.is_zero() {
+                return;
+            }
+            state = self.changed.wait_timeout(state, left.min(next)).unwrap_or_else(PoisonError::into_inner).0;
+        }
     }
 
     /// Answer one request at `now_ms`, in milliseconds since 1970.
@@ -142,6 +166,8 @@ impl Roost {
                     Ok(()) => {
                         state.settings = Some(settings.clone());
                         state.refused.clear();
+                        state.version += 1;
+                        self.changed.notify_all();
                         state.view(&settings, now_ms)
                     }
                     Err(e) => json(
@@ -184,7 +210,14 @@ impl Roost {
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         stream.set_write_timeout(Some(Duration::from_secs(5)))?;
         let answer = match request(&stream, port)? {
-            Ok(r) => self.answer(&r.method, &r.path, &r.body, now_ms()),
+            Ok(r) => {
+                // `/api/view?after=<version>` asks for the view once it is newer than that.
+                let (path, after) = r.path.split_once("?after=").unwrap_or((&r.path, ""));
+                if let ("/api/view", Ok(version)) = (path, after.parse()) {
+                    self.wait(version);
+                }
+                self.answer(&r.method, path, &r.body, now_ms())
+            }
             Err(why) => json("400 Bad Request", &json!({"problems": [why]})),
         };
         let mut out = &stream;
@@ -201,7 +234,23 @@ impl Roost {
 }
 
 impl State {
+    /// Play a recording up to `now_ms`. Returns how long until its next record.
+    fn play(&mut self, now_ms: u64) -> Duration {
+        let Source::Recording { events, played, started_ms } = &mut self.source else { return Duration::MAX };
+        let at_ms = playing_ms(events, *started_ms, now_ms);
+        while let Some(event) = events.get(*played) {
+            if event.at_ms > at_ms {
+                return Duration::from_millis(event.at_ms - at_ms);
+            }
+            self.tracks.hear(event.at_ms, &event.heard);
+            *played += 1;
+            self.version += 1;
+        }
+        Duration::MAX
+    }
+
     fn hear(&mut self, n: usize, events: &[Event]) {
+        self.version += 1;
         for event in events {
             self.tracks.hear(event.at_ms, &event.heard);
         }
@@ -216,19 +265,17 @@ impl State {
     }
 
     fn stop(&mut self, n: usize) {
+        self.version += 1;
         if let Source::Live(pipes) = &mut self.source {
             pipes[n].stopped = true;
         }
     }
 
     fn view(&mut self, settings: &Settings, now_ms: u64) -> Answer {
-        let (now_ms, stopped, source) = match &mut self.source {
+        self.play(now_ms);
+        let (now_ms, stopped, source) = match &self.source {
             Source::Recording { events, played, started_ms } => {
-                let now_ms = events.first().map_or(0, |e| e.at_ms) + now_ms.saturating_sub(*started_ms);
-                while let Some(event) = events.get(*played).filter(|e| e.at_ms <= now_ms) {
-                    self.tracks.hear(event.at_ms, &event.heard);
-                    *played += 1;
-                }
+                let now_ms = playing_ms(events, *started_ms, now_ms);
                 (now_ms, Vec::new(), json!({"recording": {"ended": *played == events.len()}}))
             }
             Source::Live(pipes) => {
@@ -250,6 +297,7 @@ impl State {
         json(
             "200 OK",
             &json!({
+                "version": self.version,
                 "settings": settings.to_json(),
                 "answered": self.settings.is_some(),
                 "refused": self.refused,
@@ -258,6 +306,11 @@ impl State {
             }),
         )
     }
+}
+
+/// The time in a recording that began playing at `started_ms`.
+fn playing_ms(events: &[Event], started_ms: u64, now_ms: u64) -> u64 {
+    events.first().map_or(0, |e| e.at_ms) + now_ms.saturating_sub(started_ms)
 }
 
 /// This node's clock, the one Pidgin stamps arrivals with.
