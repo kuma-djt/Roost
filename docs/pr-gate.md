@@ -11,14 +11,12 @@ However green the checks, these wait for Dugan to merge by hand.
 | Hard stop | Found by |
 |---|---|
 | A dependency | `gate.toml`, by manifest and lock file |
-| Anything that sends or controls (Roost is display only) | Review, until there is code to match |
-| Any network use off the node | Review, until there is code to match |
-| How Roost reads Pidgin | Review, until there is code to match |
+| Anything that sends or controls (Roost is display only) | `gate.toml`: `src/serve.rs`, and any line that starts a program or opens a serial port; the rest by review |
+| Any network use off the node | `gate.toml`: `src/serve.rs`, and any line in `src/` or `ui/` that names a socket, an address or a request |
+| How Roost reads Pidgin | `gate.toml`: `src/read.rs` and `tests/pidgin/` |
 | The gate itself | `gate.toml`: `gate.toml`, `ci/kitchen.sh` and the workflows |
 | The rules or the intent | Always, by the gate |
-| The look: everything a user sees | `gate.toml` `[look]`, by file type; wording and display parts by review until they have folders |
-
-The first PR that adds code for a row held by review also adds its pattern to `gate.toml`.
+| The look: everything a user sees | `gate.toml` `[look]`: everything in `ui/`, and the usual file types elsewhere |
 
 ## Writing the PR body
 
