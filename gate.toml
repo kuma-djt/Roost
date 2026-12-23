@@ -11,7 +11,10 @@ autonomy = "drive"
 [checks]
 # The project's own checks, run in order by CI and by the pr-gate skill before a push.
 run = [
-  # No code yet. Add the build, test and lint commands with the first code, here and in CI.
+  # CI runs these too (.github/workflows/ci.yml).
+  "cargo fmt --check",
+  "cargo clippy --locked --all-targets -- -D warnings",
+  "cargo test --locked",
   "ci/kitchen.sh fetch && python3 .kitchen/kitchen/check.py .",
 ]
 
@@ -20,19 +23,31 @@ run = [
 # Each key is what the change means; each value is a list of regular expressions
 # matched against changed file paths. The rules file, the intent file and this
 # file are always hard stops, whether or not they are listed here.
-# Dugan picked five on 2026-12-23. Three have no pattern until there is code to match;
-# docs/pr-gate.md lists all five and how each is found.
+# Dugan picked five on 2026-12-23. docs/pr-gate.md lists all five and how each is found.
 "a dependency" = [
   '(^|/)(Cargo\.(toml|lock)|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|pyproject\.toml|uv\.lock|requirements[^/]*\.txt|go\.(mod|sum))$',
 ]
+"how Roost reads Pidgin" = ['^src/read\.rs$', '^tests/pidgin/']
+"what Roost answers and to whom" = ['^src/serve\.rs$']
 "the gate itself" = ['^\.github/workflows/', '^ci/kitchen\.sh$']
 
-# Optional: changed lines that are hard stops, for example a new CI package.
-# [[hard_stop_lines]]
-# pattern = "pip install|apt-get install"
-# paths = "^\\.github/workflows/"   # regular expression; "" means any file
-# signs = "+"                       # "+" added lines only, "+-" added or removed
-# means = "a CI dependency"
+# Changed lines that are hard stops, wherever they are.
+[[hard_stop_lines]]
+pattern = '\b(TcpListener|TcpStream|UdpSocket|UnixStream|Ipv4Addr|Ipv6Addr|SocketAddr)\b'
+paths = '^src/'
+signs = "+-"
+means = "network use"
+
+[[hard_stop_lines]]
+pattern = '\b(fetch|WebSocket|EventSource|XMLHttpRequest|sendBeacon|RTCPeerConnection)\b|https?://'
+paths = '^ui/.*\.(html|js|css)$'
+signs = "+-"
+means = "network use"
+
+[[hard_stop_lines]]
+pattern = '\b(std::process::Command|Command::new|serialport)\b'
+paths = '^src/'
+means = "something that sends or controls"
 
 [shortcuts]
 # Added lines that fail the gate unless they carry "gate: allow <reason>".
@@ -48,8 +63,8 @@ codex_wait_minutes = 0
 # to users. A change to any of them is a hard stop and needs before-and-after
 # screenshots in the PR.
 # Dugan picked everything a user sees on 2026-12-23: screens, styles, assets, on-screen wording
-# and the built-in display parts. These are the usual file types; add the folders that hold
-# wording and display parts when they exist.
+# and the built-in display parts. All of them are in ui/; the second pattern is the usual file types elsewhere.
 paths = [
+  '^ui/',
   '^(?!docs/).*\.(html|css|scss|svelte|vue|tsx|jsx|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|otf)$',
 ]

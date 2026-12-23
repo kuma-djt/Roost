@@ -21,6 +21,7 @@ Guided questions come first, built against recorded Pidgin files. The live feed 
 | 2026-12-23 | Where the data comes from | "Pidgin can get a live feed of the full record, as its own PR through Pidgin's gate. Until then, build Roost against recorded Pidgin files." |
 | 2026-12-23 | Line and state | "Line: ship, active." |
 | 2026-12-23 | Hard stops: new dependencies, anything that sends or controls, any network use off the node, how Roost reads Pidgin, the gate itself | Picked "All five" |
+| 2026-12-23 | Roost is written in Rust and reuses Pidgin's own record checks | Picked "Rust, same as Pidgin" |
 | 2026-12-23 | The look is screens, styles, assets, on-screen wording and the built-in display parts | Picked "Everything a user sees" |
 
 ## Taste
@@ -29,6 +30,8 @@ Looks and flows the owner has picked, with the reason in a line. Agents build to
 
 | Date | Pick | Why |
 |---|---|---|
+| 2026-12-23 | Roost asks with one sentence whose parts can be tapped ("Finish the sentence"), over one question at a time or a view to fix | Picked from three pictures; changing the view later means tapping the same sentence |
+| 2026-12-23 | The map and the list side by side, over map first or list first | Picked from three pictures; both are always visible, and tapping a row rings it on the map |
 
 ## Rejected
 

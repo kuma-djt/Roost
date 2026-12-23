@@ -1,6 +1,7 @@
 name: PR gate
 
 # Resolving a review thread sends no event: rerun this job after resolving.
+# Runs never cancel each other: a cancelled run of a required check blocks the merge.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
@@ -11,10 +12,6 @@ permissions:
   contents: read
   pull-requests: read
   issues: read
-
-concurrency:
-  group: pr-gate-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 jobs:
   pr-gate:

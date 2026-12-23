@@ -1,1 +1,4 @@
 /.kitchen/
+/target/
+/roost.json
+__pycache__/

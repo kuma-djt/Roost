@@ -1,0 +1,21 @@
+[package]
+name = "roost"
+description = "A display-only viewer that sits beside Pidgin: answer plain questions, get a live map and track list"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/kuma-djt/Roost"
+rust-version = "1.85"
+
+[dependencies]
+# Pidgin's own record checks, so Roost and Pidgin can't disagree about what a record means.
+pidgin-core = { git = "https://github.com/kuma-djt/pidgin", rev = "433c4556d372da925a5a71bffb255125467c16ad" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
