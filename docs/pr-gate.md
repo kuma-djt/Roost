@@ -4,6 +4,22 @@ Every pull request passes the same gate. Whatever a machine can check runs from 
 
 No CI runs the gate here yet. Until it does, run `kitchen/gate.py` from `kuma-djt/agent-skills` before pushing.
 
+## Hard stops
+
+However green the checks, these wait for Dugan to merge by hand.
+
+| Hard stop | Found by |
+|---|---|
+| A dependency | `gate.toml`, by manifest and lock file |
+| Anything that sends or controls (Roost is display only) | Review, until there is code to match |
+| Any network use off the node | Review, until there is code to match |
+| How Roost reads Pidgin | Review, until there is code to match |
+| The gate itself | `gate.toml`: `gate.toml`, `ci/kitchen.sh` and the workflows |
+| The rules or the intent | Always, by the gate |
+| The look: everything a user sees | `gate.toml` `[look]`, by file type; wording and display parts by review until they have folders |
+
+The first PR that adds code for a row held by review also adds its pattern to `gate.toml`.
+
 ## Writing the PR body
 
 ```markdown

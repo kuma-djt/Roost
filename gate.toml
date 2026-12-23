@@ -20,8 +20,12 @@ run = [
 # Each key is what the change means; each value is a list of regular expressions
 # matched against changed file paths. The rules file, the intent file and this
 # file are always hard stops, whether or not they are listed here.
-# Not decided yet: Dugan picks these. Empty means only the three files above stop.
-"a dependency" = []
+# Dugan picked five on 2026-12-23. Three have no pattern until there is code to match;
+# docs/pr-gate.md lists all five and how each is found.
+"a dependency" = [
+  '(^|/)(Cargo\.(toml|lock)|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|pyproject\.toml|uv\.lock|requirements[^/]*\.txt|go\.(mod|sum))$',
+]
+"the gate itself" = ['^\.github/workflows/', '^ci/kitchen\.sh$']
 
 # Optional: changed lines that are hard stops, for example a new CI package.
 # [[hard_stop_lines]]
@@ -43,5 +47,9 @@ codex_wait_minutes = 0
 # Files that carry the look and feel: styles, design tokens, assets, words shown
 # to users. A change to any of them is a hard stop and needs before-and-after
 # screenshots in the PR.
-# Not decided yet: Dugan picks these. Empty means nothing is protected so far.
-paths = []
+# Dugan picked everything a user sees on 2026-12-23: screens, styles, assets, on-screen wording
+# and the built-in display parts. These are the usual file types; add the folders that hold
+# wording and display parts when they exist.
+paths = [
+  '^(?!docs/).*\.(html|css|scss|svelte|vue|tsx|jsx|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|otf)$',
+]
