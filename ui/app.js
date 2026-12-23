@@ -213,21 +213,26 @@ const questions = {
   },
 };
 
+/** The position being typed, or null while it is not one. */
+function typedPosition() {
+  const [lat_deg, lon_deg] = [typed.lat, typed.lon].map((v) => (v.trim() ? Number(v) : NaN));
+  return Math.abs(lat_deg) <= 90 && Math.abs(lon_deg) <= 180 ? { lat_deg, lon_deg } : null;
+}
+
 function typeNode() {
-  const at = typed ?? { lat: String(draft.center.lat_deg), lon: String(draft.center.lon_deg) };
+  typed ??= { lat: String(draft.center.lat_deg), lon: String(draft.center.lon_deg) };
   const box = (key, label, example) =>
     el("label", {}, label, el("input", {
-      "data-key": key, value: at[key], placeholder: example, inputmode: "text", autocomplete: "off",
+      "data-key": key, value: typed[key], placeholder: example, inputmode: "text", autocomplete: "off",
       oninput: (e) => {
-        typed = { ...at, ...typed, [key]: e.target.value };
-        const [lat, lon] = [typed.lat, typed.lon].map((v) => (v.trim() ? Number(v) : NaN));
-        const good = Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
-        if (good) set({ center: { lat_deg: lat, lon_deg: lon } });
-        $("typed-help").textContent = good ? "The map is using this position." : TYPE_HELP;
+        typed[key] = e.target.value;
+        const center = typedPosition();
+        if (center) set({ center });
+        $("typed-help").textContent = center ? "The map is using this position." : TYPE_HELP;
       },
     }));
   return el("div", { class: "typed" }, box("lat", "Latitude", "10.0"), box("lon", "Longitude", "-30.0"),
-    el("p", { id: "typed-help" }, draft.center.lat_deg === undefined ? TYPE_HELP : "The map is using this position."));
+    el("p", { id: "typed-help" }, typedPosition() ? "The map is using this position." : TYPE_HELP));
 }
 const TYPE_HELP = "Type both in decimal degrees. South and west are negative.";
 
@@ -398,6 +403,14 @@ $("next").addEventListener("click", () => {
   draw();
 });
 $("show-view").addEventListener("click", async () => {
+  if (typed && !typedPosition()) {
+    open = "center";
+    draw();
+    $("typed-help").textContent = `Nothing was saved yet. ${TYPE_HELP}`;
+    document.querySelector("[data-key=lat]").focus();
+    $("typed-help").scrollIntoView({ block: "nearest" });
+    return;
+  }
   saving = true;
   const saved = await ask("PUT", "/api/settings", draft);
   saving = false;

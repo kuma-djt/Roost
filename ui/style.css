@@ -37,7 +37,7 @@ h1, h2 { margin: 0; }
 #trouble { margin: 0; padding: 12px 24px; background: var(--ink); color: var(--panel); white-space: pre-line; }
 
 #ask { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 740fr) minmax(0, 540fr); }
-.ask-side { padding: 40px 44px; display: flex; flex-direction: column; gap: 24px; overflow-y: auto; }
+.ask-side { padding: 40px 44px; display: flex; flex-direction: column; gap: 24px; overflow-y: auto; scroll-padding-bottom: 84px; }
 #sentence { font-size: 38px; line-height: 1.85; font-weight: 400; }
 .blank {
   padding: 0 8px; border: 0; border-bottom: 4px solid var(--mark); border-radius: 4px 4px 0 0;
