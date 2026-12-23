@@ -30,7 +30,7 @@ fn tracks(lines: &[Value]) -> (Tracks, u64) {
 
 fn view(lines: &[Value], settings: &Settings) -> View {
     let (tracks, now_ms) = tracks(lines);
-    tracks.view(settings, now_ms)
+    tracks.view(settings, now_ms, &[])
 }
 
 /// `line` as if the node received it `s` seconds later.
@@ -137,6 +137,17 @@ fn a_track_fades_by_its_position_not_by_its_last_word() {
     assert!(v.tracks[0].quiet && v.tracks[0].age_s == 121 && v.feeds[0].hearing);
     let v = view(&[first.clone(), later(first, 120)], &Settings::default());
     assert!(!v.tracks[0].quiet && v.tracks[0].age_s == 0);
+}
+
+#[test]
+fn a_feed_that_stopped_fades_at_once_and_no_other_does() {
+    let lines = [pidgin("ais", "type1-under-way"), pidgin("mavlink", "v2-climbing")];
+    let (tracks, now_ms) = tracks(&lines);
+    let v = tracks.view(&Settings::default(), now_ms, &["ais".into()]);
+    let mut quiet: Vec<_> = v.tracks.iter().map(|t| (t.feed.as_str(), t.quiet)).collect();
+    quiet.sort();
+    assert_eq!(quiet, [("ais", true), ("mavlink", false)]);
+    assert!(v.feeds.iter().all(|f| f.hearing == (f.feed != "ais")));
 }
 
 #[test]

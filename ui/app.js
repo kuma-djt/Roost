@@ -58,6 +58,9 @@ async function ask(method, path, settings) {
   const said = [];
   if (body.maps_problem) said.push(`Roost ${body.maps_problem}.`);
   if (body.refused.length) said.push(`The settings file was not used:\n${body.refused.join("\n")}\nIt is kept as it is until you press Show my view.`);
+  const { stopped, never_heard: never } = body.source.live ?? { stopped: [], never_heard: [] };
+  if (stopped.length) said.push(`Pidgin has stopped sending ${and(stopped.map((f) => kind(f).many))}. What you see of them is no longer up to date.`);
+  if (never.length) said.push(`Nothing came from ${and(never)} before it ended. The terminal Pidgin was started from says why.`);
   trouble(said.join("\n"));
   return true;
 }
@@ -381,9 +384,10 @@ function drawLook() {
   const { tracks, feeds, no_position: lost, not_tracks: other, rejected } = answer.view;
   const { show } = answer.settings;
   const missing = feeds.filter((f) => !f.hearing && show !== "all" && show.includes(f.feed)).map((f) => kind(f.feed).many);
+  const { recording } = answer.source;
   $("hearing").textContent = [
-    answer.ended ? "Recording ended" : "Playing a recording",
-    `hearing ${count(feeds.filter((f) => f.hearing).length, "feed")}`,
+    ...(recording ? [recording.ended ? "Recording ended" : "Playing a recording"] : []),
+    `${recording ? "hearing" : "Hearing"} ${count(feeds.filter((f) => f.hearing).length, "feed")}`,
     ...(missing.length ? [`not hearing ${and(missing)}`] : []),
   ].join(", ");
   drawMap($("map"), true);

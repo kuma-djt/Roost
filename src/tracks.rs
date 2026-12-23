@@ -150,10 +150,11 @@ impl Tracks {
         }
     }
 
-    /// What `settings` shows at `now_ms`.
-    pub fn view(&self, settings: &Settings, now_ms: u64) -> View {
+    /// What `settings` shows at `now_ms`. Nothing more is coming from the feeds in `stopped`, so
+    /// they are quiet at once.
+    pub fn view(&self, settings: &Settings, now_ms: u64, stopped: &[String]) -> View {
         let fade_ms = settings.fade_after_s * 1000;
-        let quiet = |at_ms: u64| now_ms.saturating_sub(at_ms) > fade_ms;
+        let quiet = |feed: &String, at_ms: u64| now_ms.saturating_sub(at_ms) > fade_ms || stopped.contains(feed);
         let asked = |feed: &String| match &settings.show {
             Show::All => true,
             Show::Feeds(feeds) => feeds.contains(feed),
@@ -167,7 +168,7 @@ impl Tracks {
         let center = match &settings.center {
             Center::At { lat_deg, lon_deg } => Some(Point { lat_deg: *lat_deg, lon_deg: *lon_deg }),
             Center::Follow(id) => self.by_id.get(id).and_then(|t| t.fix.as_ref()).map(|f| f.at),
-            Center::Middle => middle(shown.iter().filter(|(_, _, f)| !quiet(f.at_ms)).map(|(_, _, f)| f.at))
+            Center::Middle => middle(shown.iter().filter(|(_, t, f)| !quiet(&t.feed, f.at_ms)).map(|(_, _, f)| f.at))
                 .or_else(|| middle(shown.iter().map(|(_, _, f)| f.at)))
                 .map(|exact| {
                     steady(exact, reach_km(&settings.range, shown.iter().map(|(_, _, f)| range_bearing(exact, f.at).0)))
@@ -183,7 +184,7 @@ impl Tracks {
                     native_id: t.native_id.clone(),
                     feed: t.feed.clone(),
                     age_s: now_ms.saturating_sub(f.at_ms) / 1000,
-                    quiet: quiet(f.at_ms),
+                    quiet: quiet(&t.feed, f.at_ms),
                     range_km,
                     bearing_deg,
                     inside: match settings.range {
@@ -207,7 +208,7 @@ impl Tracks {
             .map(|feed| Feed {
                 feed: feed.clone(),
                 tracks: self.by_id.values().filter(|t| t.feed == *feed && t.fix.is_some()).count(),
-                hearing: self.feed_heard_ms.get(feed).is_some_and(|&at| !quiet(at)),
+                hearing: self.feed_heard_ms.get(feed).is_some_and(|&at| !quiet(feed, at)),
             })
             .collect();
         View {

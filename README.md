@@ -8,7 +8,7 @@ The demo's made-up tracks, moved to Honolulu, over a street map file (© OpenStr
 
 ## Status
 
-Early, and not fit for operational use. It plays recordings made by Pidgin's `pidgin-adapt` at the speed they were heard; it does not read a live feed yet. It has not been run on a real Raspberry Pi.
+Early, and not fit for operational use. It reads live feeds from Pidgin on the same machine, and plays recordings of them. It has not been run on a real Raspberry Pi.
 
 ## Try it
 
@@ -21,6 +21,20 @@ cargo run --release -- --registry examples/registry.fictional.json examples/demo
 Open the address it prints in a browser on the same machine, tap the coloured words, and press Show my view. The demo is three minutes of made-up aircraft, boats and drones in the middle of the Atlantic, so its map is open sea ([examples/record_demo.py](examples/record_demo.py)).
 
 `--registry` is the marking registry your Pidgin uses: Roost checks every record again with Pidgin's own code, and that needs it. `--settings` names the settings file (`roost.json` if you don't), `--maps` the folder for street map files (`maps`), and `--port` the port (7878). Several recordings can be given at once.
+
+## Live feeds
+
+Roost reads what `pidgin-adapt --listen` prints, one `--live` for each feed. That needs Pidgin built from its main branch; its v0.2.0 release does not have `--listen`. In bash, on Linux or macOS, for drones and boats:
+
+```sh
+roost --registry registry.json \
+  --live <(pidgin-adapt --adapter mavlink --registry registry.json --context context.json --listen udp:0.0.0.0:14550) \
+  --live <(pidgin-adapt --adapter ais --registry registry.json --context context.json --listen udp:0.0.0.0:10110)
+```
+
+`context.json` holds the marking Pidgin puts on what it hears; [examples/context.fictional.json](examples/context.fictional.json) is a made-up one.
+
+To restart one feed without restarting Roost, use a named pipe: `mkfifo ais.pipe`, give Roost `--live ais.pipe`, and run `pidgin-adapt ... > ais.pipe`. When a `pidgin-adapt` stops, the page says which feed has gone and fades its tracks; when another opens the pipe and sends, they come back.
 
 ## What it does with what it hears
 
@@ -38,6 +52,10 @@ The choices are kept in one file: [docs/settings.md](docs/settings.md).
 - **The node's position is typed in decimal degrees.** Pidgin's records do not say where the node is. MGRS is not read.
 - **Markings are not shown.** Roost checks each record's releasability marking but does not put it on the screen.
 - **Names are found by guessing which field holds one** (`shipname`, `name`, `flight`, `callsign`), because Pidgin does not declare a name.
+- **Ages trust the clock.** "Last heard" compares the arrival time Pidgin wrote with the clock now. A Pi with no clock battery shows everything as old when its clock is first set, until each track is heard again. If the clock is set back, a silent track looks fresh for as long as the step.
+- **Silent tracks stay listed.** A faded track is never removed while Roost runs, so a long watch builds up a long list.
+- **Ordinary drone traffic counts as rejected.** Pidgin reads only a drone's position messages; the rest are in the count under the list.
+- **Two receivers on one feed count as one.** The page says a feed has stopped only when both have.
 - **Only this machine can open the page.** It listens on 127.0.0.1.
 
 ## Working on it
