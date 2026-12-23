@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { moved, projection, Source, tilesFor } from "../ui/map.js";
-import { openMap, tileId } from "../ui/pmtiles.js";
+import { fill, moved, projection, Source, tilesFor } from "../ui/map.js";
+import { layers, openMap, tileId } from "../ui/pmtiles.js";
 
 const file = (path) => {
   const all = new Uint8Array(readFileSync(new URL(path, import.meta.url)));
@@ -30,7 +30,7 @@ test("the PMTiles project's own test file reads as its own reader reads it", asy
   assert.deepEqual([map.minZoom, map.maxZoom, map.west, map.south, map.east, map.north], [0, 0, 0, 0, 0.9999999, 1]);
   // What @mapbox/vector-tile 2.0 gives for its one shape, in the tile's 4096 units.
   const corners = [2059, 2036, 2059, 2048, 2048, 2048, 2048, 2036, 2059, 2036];
-  assert.deepEqual(await map.tile(0, 0, 0), { test_fixture_1pmtiles: [{ properties: {}, lines: [corners.map((n) => n / 4096)] }] });
+  assert.deepEqual(await map.tile(0, 0, 0), { test_fixture_1pmtiles: [{ properties: {}, lines: [corners.map((n) => n / 4096)], area: true }] });
   assert.equal(await map.tile(1, 0, 0), null);
 });
 
@@ -114,6 +114,20 @@ test("the tiles asked for cover the box, also across the 180th meridian and near
       if (lat_deg < 80 && scale >= 1) assert.ok(Math.min(...xs) <= 0 && Math.max(...xs) >= 700 && Math.min(...ys) <= 0 && Math.max(...ys) >= 735);
     }
   }
+});
+
+// The line and the polygon worked through in the Mapbox Vector Tile specification, sections 4.3.5.3 and 4.3.5.5.
+test("a river's line is not filled in as if it were a lake", () => {
+  const field = (tag, bytes) => [tag, bytes.length, ...bytes];
+  const shape = (type, geometry) => field(18, [24, type, ...field(34, geometry)]);
+  const line = shape(2, [9, 4, 4, 18, 0, 16, 16, 0]);
+  const lake = shape(3, [9, 6, 12, 18, 10, 12, 24, 44, 15]);
+  const tile = { layers: layers(new Uint8Array(field(26, [...field(10, [...new TextEncoder().encode("water")]), ...line, ...lake]))) };
+  assert.deepEqual(tile.layers.water.map((s) => s.area), [false, true]);
+  const drawn = [];
+  const g = { beginPath() {}, fill() {}, moveTo: (x, y) => drawn.push([x, y]), lineTo: (x, y) => drawn.push([x, y]) };
+  fill(g, () => (u, v) => [u * 4096, v * 4096], [tile], "water", () => true, "blue");
+  assert.deepEqual(drawn, [[3, 6], [8, 12], [20, 34], [3, 6]]);
 });
 
 test("a file that is not a street map is refused with a reason", async () => {

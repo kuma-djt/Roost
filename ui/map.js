@@ -205,13 +205,13 @@ function trace(g, at, lines) {
   }
 }
 
-/** Fill every shape of one layer that `wants` it, in one go. */
-function fill(g, at, tiles, layer, wants, colour) {
+/** Fill every area of one layer that `wants` it, in one go. */
+export function fill(g, at, tiles, layer, wants, colour) {
   g.beginPath();
   g.fillStyle = colour;
   for (const tile of tiles) {
     const place = at(tile);
-    for (const { properties, lines } of tile.layers[layer] ?? []) if (wants(properties.kind)) trace(g, place, lines);
+    for (const { properties, lines, area } of tile.layers[layer] ?? []) if (area && wants(properties.kind)) trace(g, place, lines);
   }
   g.fill();
 }

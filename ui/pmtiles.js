@@ -119,8 +119,8 @@ export async function openMap(read, size) {
   };
 }
 
-/** A tile's layers by name: those in `wanted`, or all of them. A shape is a list of lines, each [x, y, x, y, ...] with the tile 1 across and y going down. */
-function layers(bytes, wanted) {
+/** A tile's layers by name: those in `wanted`, or all of them. `area` tells a shape to fill from a line, such as a river. A shape is a list of lines, each [x, y, x, y, ...] with the tile 1 across and y going down. */
+export function layers(bytes, wanted) {
   const found = {};
   const r = new Reader(bytes);
   while (r.more) {
@@ -174,17 +174,19 @@ function value(r) {
 
 function feature(r, keys, values, extent) {
   const properties = {};
-  let lines = [];
+  let [lines, area] = [[], false];
   while (r.more) {
     const tag = r.varint();
     if (tag === 18) {
       const pairs = new Reader(r.field());
       while (pairs.more) properties[keys[pairs.varint()]] = values[pairs.varint()];
+    } else if (tag === 24) {
+      area = r.varint() === 3;
     } else if (tag === 34) {
       lines = shape(new Reader(r.field()), extent);
     } else r.skip(tag & 7);
   }
-  return { properties, lines };
+  return { properties, lines, area };
 }
 
 function shape(r, extent) {
