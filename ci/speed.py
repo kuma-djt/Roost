@@ -66,6 +66,15 @@ def end(process):
     process.wait()
 
 
+def tidily(work):
+    """Do the work, and leave nothing running however it ends."""
+    try:
+        work()
+    finally:
+        for process in running:
+            process.kill()
+
+
 class Feed:
     """`count` aircraft on circles, each reporting once a second, and the one that jumps."""
 
@@ -407,8 +416,5 @@ def main():
         print(f"| {step} | {' | '.join(r[step] for r in rows)} | {TARGETS.get(step, '')} |")
 
 
-try:
-    main()
-finally:
-    for process in running:
-        process.kill()
+if __name__ == "__main__":
+    tidily(main)
