@@ -76,7 +76,8 @@ header {
 .header-side { display: flex; align-items: center; gap: 12px 20px; color: var(--muted); }
 .both { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 700fr) minmax(0, 580fr); }
 .map { position: relative; min-height: 0; overflow: hidden; background: var(--paper); }
-.map canvas, .map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map canvas { position: absolute; left: 0; top: 0; }
+.map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map > p { position: absolute; inset: 0; margin: auto; padding: 24px; width: fit-content; height: fit-content; max-width: 32em; font-size: 20px; }
 .bar, .credit { position: absolute; padding: 0 4px; background: color-mix(in srgb, var(--panel) 80%, transparent); }
 .bar { left: 16px; bottom: 14px; border-bottom: 3px solid var(--ink); font-size: 14px; font-weight: 700; text-align: center; white-space: nowrap; }

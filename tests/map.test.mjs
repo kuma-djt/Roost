@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { projection, Source, tilesFor } from "../ui/map.js";
+import { moved, projection, Source, tilesFor } from "../ui/map.js";
 import { openMap, tileId } from "../ui/pmtiles.js";
 
 const file = (path) => {
@@ -67,6 +67,36 @@ test("the ground is drawn where a track at the same place is drawn", () => {
   near(at(0.5, 0.5), [0, 0]);
   near(at(0.75, 0.5), [100.08, 0]); // 90 degrees east
   near(at(0.25, 0.5), [-100.08, 0]); // 90 degrees west
+});
+
+test("shifting the ground for a small move puts it within a pixel of drawing it again", () => {
+  const world = { z: 0, x: 0, y: 0 };
+  const [w, h] = [700, 735];
+  let shifted = 0;
+  for (const lat_deg of [0, 21.3, -45, 70]) {
+    for (const scale of [60, 16, 1.6, 0.3]) {
+      for (const [north, east] of [[5, 0], [0, 40], [-30, 30], [60, 60], [90, 0]]) {
+        const degree = 111.195 * scale;
+        const from = { lat_deg, lon_deg: 179.999 };
+        const center = { lat_deg: lat_deg + north / degree, lon_deg: 179.999 + east / degree / Math.cos((lat_deg * Math.PI) / 180) };
+        if (center.lon_deg > 180) center.lon_deg -= 360;
+        const shift = moved(from, { center, scale, w, h });
+        if (north === 90) assert.equal(shift, null);
+        if (!shift) continue;
+        shifted++;
+        const [before, after] = [projection({ center: from, scale, w, h })(world), projection({ center, scale, w, h })(world)];
+        // Places around the box, by where they were drawn before the move.
+        for (const [right, down] of [[0, 0], [300, 300], [-300, 300], [300, -300], [-300, -300]]) {
+          const lat = ((lat_deg - down / degree) * Math.PI) / 180;
+          const u = (from.lon_deg + right / degree / Math.cos(lat) + 180) / 360;
+          const v = (1 - Math.asinh(Math.tan(lat)) / Math.PI) / 2;
+          const [a, b] = [before(u, v), after(u, v)];
+          assert.ok(Math.hypot(a[0] + shift[0] - b[0], a[1] + shift[1] - b[1]) < 1, `${lat_deg} ${scale} ${north} ${east}`);
+        }
+      }
+    }
+  }
+  assert.ok(shifted >= 16, `${shifted}`);
 });
 
 test("the tiles asked for cover the box, also across the 180th meridian and near a pole", () => {

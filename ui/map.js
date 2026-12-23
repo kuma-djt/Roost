@@ -8,6 +8,7 @@ const EARTH_KM = 6371.0088; // the same as src/tracks.rs
 const RAD = Math.PI / 180;
 const EDGE = 85.05; // where map tiles end, north and south
 const KEEP = 200; // tiles held of each file; one view needs at most a quarter of them
+const SPARE = 64; // pixels drawn past every side of the box, so a small move only shifts the picture
 const DRAWN = new Set(["earth", "landuse", "water", "roads", "places"]); // the layers that are used
 const GREEN = new Set(["forest", "wood", "nature_reserve", "park", "scrub", "wetland", "national_park"]);
 const BUILT = new Set(["residential", "commercial", "industrial", "aerodrome", "airfield", "military"]);
@@ -78,20 +79,42 @@ export function background(box, view, files, redraw) {
   for (const { key, path, bytes } of here) {
     if (!streets.has(key)) streets.set(key, new Source(openMap((at, length) => piece(`${path}/${at}/${length}`), bytes)));
   }
-  const key = JSON.stringify([view, devicePixelRatio, version, here.map((f) => f.key)]);
+  const { center, ...rest } = view;
+  const key = JSON.stringify([rest, devicePixelRatio, version, here.map((f) => f.key)]);
   let last = drawn.get(box);
-  if (last?.key !== key) {
-    last = { key, ...paint(view, here.map((f) => ({ name: f.name, source: streets.get(f.key) }))) };
+  let shift = last?.key === key ? moved(last.center, view) : null;
+  if (!shift) {
+    last = { key, center, ...paint(view, here.map((f) => ({ name: f.name, source: streets.get(f.key) }))) };
     drawn.set(box, last);
+    shift = [0, 0];
   }
-  return last;
+  const [right, down] = shift;
+  last.canvas.style.transform = `translate(${right - SPARE}px, ${down - SPARE}px)`;
+  return { ...last, places: last.places.map((p) => ({ ...p, x: p.x + right - SPARE, y: p.y + down - SPARE })) };
 }
 
-function paint(view, files) {
-  const { center, scale, w, h, night } = view;
+/**
+ * How far to shift a picture drawn around `from` so it is right around the view's middle, in pixels.
+ * Null when it has to be drawn again: past the spare edge, or where shifting is half a pixel wrong.
+ */
+export function moved(from, { center, scale, w, h }) {
+  const lat = center.lat_deg * RAD;
+  const east = (((center.lon_deg - from.lon_deg + 540) % 360) - 180) * RAD * Math.cos(lat) * EARTH_KM * scale;
+  const north = (center.lat_deg - from.lat_deg) * RAD * EARTH_KM * scale;
+  const far = Math.hypot(east, north);
+  const reach = Math.hypot(w, h) / 2 / scale / EARTH_KM;
+  const wrong = far * (reach + far / scale / EARTH_KM) * (1 + Math.abs(Math.tan(lat)));
+  return Math.max(Math.abs(east), Math.abs(north)) <= SPARE && wrong < 0.5 ? [-east, north] : null;
+}
+
+function paint(box, files) {
+  const view = { ...box, w: box.w + 2 * SPARE, h: box.h + 2 * SPARE };
+  const { center, w, h } = view;
   const canvas = document.createElement("canvas");
   canvas.width = w * devicePixelRatio;
   canvas.height = h * devicePixelRatio;
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
   const g = canvas.getContext("2d");
   g.scale(devicePixelRatio, devicePixelRatio);
   g.lineJoin = "round";
