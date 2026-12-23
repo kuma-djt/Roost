@@ -1,0 +1,1 @@
+`test_fixture_1.pmtiles` is the PMTiles project's own test file, [js/test/data/test_fixture_1.pmtiles](https://github.com/protomaps/PMTiles/blob/main/js/test/data/test_fixture_1.pmtiles), BSD 3-Clause.

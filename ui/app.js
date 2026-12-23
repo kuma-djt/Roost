@@ -1,6 +1,7 @@
-"use strict";
 // Draws what Roost answers. Ranges, bearings, fading and the settings rules are worked out in
 // Rust; this page only asks, draws and sends back the settings a person picked.
+
+import { background } from "./map.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -64,6 +65,7 @@ async function ask(method, path, settings) {
   }
   answer = body;
   const said = problem ? [problem] : [];
+  if (body.maps_problem) said.push(`Roost ${body.maps_problem}.`);
   if (body.refused.length) said.push(`The settings file was not used:\n${body.refused.join("\n")}\nIt is kept as it is until you press Show my view.`);
   const { stopped, never_heard: never } = body.source.live ?? { stopped: [], never_heard: [] };
   if (stopped.length) said.push(`Pidgin has stopped sending ${and(stopped.map((f) => kind(f).many))}. What you see of them is no longer up to date.`);
@@ -123,6 +125,8 @@ const nameOf = (t) => t.name ?? `${kind(t.feed).one} ${t.native_id}`;
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const km = (n) => (n < 100 ? n.toFixed(1) : n.toFixed(0)) + " km";
 const age = (s) => (s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s` : `${Math.floor(s / 3600)} h`);
+/** Whether range and bearing are from somewhere a person chose, not from the middle of whatever is heard. */
+const measured = () => answer.settings.center !== "middle";
 const and = (words) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 
 // ---- The sentence and its questions
@@ -299,23 +303,25 @@ function drawMap(box, labels) {
   const scale = (Math.min(w, h) / 2 - 30) / radius;
   const text = (x, y, words, more = {}) => svg("text", { x, y, ...more }, words);
   const picture = svg("svg", { role: "img", "aria-label": "Map of the tracks, north up. The list beside it has the same tracks." });
-  picture.append(svg("path", { class: "ring", d: `M${cx} 0 V${h} M0 ${cy} H${w}` }));
   const taken = []; // boxes already drawn on, so names never cover each other
-  for (const r of rings(radius)) {
-    picture.append(svg("circle", { class: "ring", cx, cy, r: r * scale }));
-    picture.append(text(cx, cy + r * scale + 4, `${r} km`, { class: "scale", "text-anchor": "middle" }));
-    taken.push({ x: cx - 22, y: cy + r * scale - 9, w: 44, h: 18 });
-  }
-  picture.append(text(cx + 8, 20, "North"));
-
   const free = (b) => taken.every((t) => b.x + b.w < t.x || t.x + t.w < b.x || b.y + b.h < t.y || t.y + t.h < b.y);
-  const follow = answer.settings.center.follow;
-  if (!follow) {
-    const own = answer.settings.center !== "middle";
-    picture.append(svg("circle", { class: "here", cx, cy, r: 6 }));
-    if (own) picture.append(text(cx - 11, cy + 5, "You", { "text-anchor": "end" }));
-    taken.push({ x: cx - (own ? 42 : 8), y: cy - 9, w: own ? 50 : 16, h: 18 });
+  const under = background(box, { center, scale, w, h, night: isNight() }, answer.maps, redraw);
+  const step = rings(radius)[0];
+  if (measured()) {
+    picture.append(svg("path", { class: "ring", d: `M${cx} 0 V${h} M0 ${cy} H${w}` }));
+    for (const r of rings(radius)) {
+      picture.append(svg("circle", { class: "ring", cx, cy, r: r * scale }));
+      picture.append(text(cx, cy + r * scale + 4, `${r} km`, { class: "scale", "text-anchor": "middle" }));
+      taken.push({ x: cx - 22, y: cy + r * scale - 9, w: 44, h: 18 });
+    }
+    picture.append(text(cx + 8, 20, "North"));
+    if (!answer.settings.center.follow) {
+      picture.append(svg("circle", { class: "here", cx, cy, r: 6 }), text(cx - 11, cy + 5, "You", { "text-anchor": "end" }));
+      taken.push({ x: cx - 42, y: cy - 9, w: 50, h: 18 });
+    }
   }
+  taken.push({ x: 0, y: h - 48, w: step * scale + 24, h: 48 }, { x: w - 130, y: h - 26, w: 130, h: 26 });
+
   const placed = tracks.filter((t) => t.inside).map((t) => {
     const a = (t.bearing_deg * Math.PI) / 180;
     return { t, x: cx + t.range_km * scale * Math.sin(a), y: cy - t.range_km * scale * Math.cos(a) };
@@ -353,8 +359,20 @@ function drawMap(box, labels) {
       picture.append(text(at, spot.y + 14, name, { "text-anchor": spot.anchor ?? "start" }));
     }
   }
-  replace(box, picture);
+  for (const { name, x, y } of under.places) {
+    const long = name.length * 8 + 4;
+    const spot = { x: x - long / 2, y: y - 9, w: long, h: 18 };
+    if (spot.x < 0 || spot.x + long > w || spot.y < 0 || spot.y + 18 > h || !free(spot)) continue;
+    taken.push(spot);
+    picture.append(text(x, y + 5, name, { class: "place", "text-anchor": "middle" }));
+  }
+  const bar = el("div", { class: "bar" }, `${step} km`);
+  bar.style.width = `${step * scale}px`; // set here, not as an attribute, which the page's own rules refuse
+  const notes = under.notes.map(([strong, rest]) => el("p", {}, el("strong", {}, strong), ` ${rest}`));
+  replace(box, under.canvas, picture, bar, el("div", { class: "credit" }, under.credit), ...(labels && notes.length ? [el("div", { class: "map-notes" }, ...notes)] : []));
 }
+
+const redraw = () => answer && draw();
 
 // ---- The list
 
@@ -387,8 +405,8 @@ function fillRow({ line, button, icon, name, cells }, t) {
   button.ariaPressed = on;
   if (icon.classList.contains("quiet") !== t.quiet) icon.classList.toggle("quiet", t.quiet);
   put(name, nameOf(t), "");
-  put(cells[0], t.range_km === null ? "–" : km(t.range_km), "");
-  put(cells[1], t.bearing_deg === null ? "–" : `${String(Math.round(t.bearing_deg) % 360).padStart(3, "0")}°`, "");
+  put(cells[0], t.range_km === null ? "–" : km(t.range_km), "from-here");
+  put(cells[1], t.bearing_deg === null ? "–" : `${String(Math.round(t.bearing_deg) % 360).padStart(3, "0")}°`, "from-here");
   put(cells[2], height, typeof t.height === "string" ? "height soft" : "height");
   put(cells[3], age(t.age_s), t.quiet ? "soft" : "");
 }
@@ -434,6 +452,7 @@ function drawLook() {
     ...(missing.length ? [`not hearing ${and(missing)}`] : []),
   ].join(", ");
   drawMap($("map"), true);
+  $("look").classList.toggle("unmeasured", !measured());
   drawRows(tracks.filter((t) => t.inside));
   const outside = tracks.filter((t) => !t.inside).length;
   const refused = rejected.reduce((n, r) => n + r.count, 0);
@@ -483,11 +502,13 @@ $("change").addEventListener("click", () => {
   startAsking();
   draw();
 });
+const isNight = () => document.documentElement.classList.contains("night");
 function night(on) {
   document.documentElement.classList.toggle("night", on);
   $("night").textContent = on ? "Day" : "Night";
+  redraw();
 }
-$("night").addEventListener("click", () => night(!document.documentElement.classList.contains("night")));
+$("night").addEventListener("click", () => night(!isNight()));
 night(matchMedia("(prefers-color-scheme: dark)").matches);
-addEventListener("resize", () => answer && draw());
+addEventListener("resize", redraw);
 follow();

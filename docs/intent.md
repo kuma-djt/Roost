@@ -23,6 +23,8 @@ Guided questions come first, built against recorded Pidgin files. The live feed 
 | 2026-12-23 | Hard stops: new dependencies, anything that sends or controls, any network use off the node, how Roost reads Pidgin, the gate itself | Picked "All five" |
 | 2026-12-23 | Roost is written in Rust and reuses Pidgin's own record checks | Picked "Rust, same as Pidgin" |
 | 2026-12-23 | The look is screens, styles, assets, on-screen wording and the built-in display parts | Picked "Everything a user sees" |
+| 2026-12-23 | The background map is a built-in world outline, with a street map file per area copied onto the node | Picked "Outline plus a street map file"; "Lets users choose their area of focus and load what they need." |
+| 2026-12-23 | Roost does not need the user's own location | "We actually probably don't need the users location if we think about it. They are there to collect data on what is pushing data to the edge node." |
 
 ## Taste
 
@@ -33,8 +35,10 @@ Looks and flows the owner has picked, with the reason in a line. Agents build to
 | 2026-12-23 | When Pidgin stops sending a feed, a bar says so and that feed's tracks fade at once, over the bar alone or a line in the header | Picked from three pictures |
 | 2026-12-23 | Roost asks with one sentence whose parts can be tapped ("Finish the sentence"), over one question at a time or a view to fix | Picked from three pictures; changing the view later means tapping the same sentence |
 | 2026-12-23 | The map and the list side by side, over map first or list first | Picked from three pictures; both are always visible, and tapping a row rings it on the map |
+| 2026-12-23 | A scale bar, in place of range, bearing and rings while the map has no chosen middle | "I think the scale bar is good for what we're using." |
 
 ## Rejected
 
 | Date | What was rejected | Why |
 |---|---|---|
+| 2026-12-23 | The built-in outline alone, and showing a unit's own map files | Not picked, from three pictures: the first shows too little up close, the second's colours hide the tracks |

@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::read::Heard;
 use crate::settings::{Center, Range, Settings, Show};
 
-/// Mean Earth radius (IUGG).
+/// Mean Earth radius (IUGG). ui/map.js draws with the same one.
 const EARTH_KM: f64 = 6371.0088;
 
 /// A value as the screen must tell it: Pidgin's three states, and "sent, but held back from this node".
@@ -169,7 +169,10 @@ impl Tracks {
             Center::At { lat_deg, lon_deg } => Some(Point { lat_deg: *lat_deg, lon_deg: *lon_deg }),
             Center::Follow(id) => self.by_id.get(id).and_then(|t| t.fix.as_ref()).map(|f| f.at),
             Center::Middle => middle(shown.iter().filter(|(_, t, f)| !quiet(&t.feed, f.at_ms)).map(|(_, _, f)| f.at))
-                .or_else(|| middle(shown.iter().map(|(_, _, f)| f.at))),
+                .or_else(|| middle(shown.iter().map(|(_, _, f)| f.at)))
+                .map(|exact| {
+                    steady(exact, reach_km(&settings.range, shown.iter().map(|(_, _, f)| range_bearing(exact, f.at).0)))
+                }),
         };
         let mut tracks: Vec<Shown> = shown
             .into_iter()
@@ -195,10 +198,7 @@ impl Tracks {
             })
             .collect();
         tracks.sort_by(|a, b| a.range_km.unwrap_or(0.0).total_cmp(&b.range_km.unwrap_or(0.0)));
-        let radius_km = match settings.range {
-            Range::Km(km) => km,
-            Range::Fit => tracks.iter().filter_map(|t| t.range_km).fold(1.0, f64::max),
-        };
+        let radius_km = reach_km(&settings.range, tracks.iter().filter_map(|t| t.range_km));
         let mut names: BTreeSet<&String> = self.feed_heard_ms.keys().collect();
         if let Show::Feeds(feeds) = &settings.show {
             names.extend(feeds);
@@ -272,6 +272,28 @@ fn range_bearing(from: Point, to: Point) -> (f64, f64) {
     let h = ((b - a) / 2.0).sin().powi(2) + a.cos() * b.cos() * (d / 2.0).sin().powi(2);
     let bearing = (d.sin() * b.cos()).atan2(a.cos() * b.sin() - a.sin() * b.cos() * d.cos());
     (2.0 * EARTH_KM * h.sqrt().min(1.0).asin(), bearing.to_degrees().rem_euclid(360.0))
+}
+
+/// How far out the map reaches. Fitting goes up in steps, so the map keeps its scale while tracks move.
+fn reach_km(range: &Range, ranges_km: impl Iterator<Item = f64>) -> f64 {
+    match range {
+        Range::Km(km) => *km,
+        Range::Fit => {
+            let farthest = ranges_km.fold(1.0, f64::max);
+            let unit = 10f64.powf(farthest.log10().floor());
+            [1.0, 1.5, 2.0, 3.0, 5.0, 7.0].map(|s| s * unit).into_iter().find(|&s| s >= farthest).unwrap_or(10.0 * unit)
+        }
+    }
+}
+
+/// The nearest point of a grid an eighth of the map's reach apart, so the map under moving tracks
+/// holds still and then steps, instead of sliding.
+fn steady(at: Point, reach_km: f64) -> Point {
+    let step = (reach_km / 8.0 / EARTH_KM).to_degrees();
+    let snap = |deg: f64, step: f64| (deg / step).round() * step;
+    let lat_deg = snap(at.lat_deg, step).clamp(-90.0, 90.0);
+    let lon_deg = snap(at.lon_deg, step / lat_deg.to_radians().cos().max(0.01));
+    Point { lat_deg, lon_deg: (lon_deg + 180.0).rem_euclid(360.0) - 180.0 }
 }
 
 /// The middle of some points, taken on the sphere so the 180th meridian needs no special case.
