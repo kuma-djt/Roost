@@ -1,0 +1,47 @@
+# The kitchen gate for this project. Changing this file is always a hard stop.
+
+[kitchen]
+version = 1
+# How much runs without the owner when the gate is green:
+#   drive       the owner merges everything
+#   merge-safe  a PR with no hard stop merges on its own
+#   auto        merge-safe, and the next queued task starts on its own
+autonomy = "drive"
+
+[checks]
+# The project's own checks, run in order by CI and by the pr-gate skill before a push.
+run = [
+  # No code yet. Replace this with the build, test and lint commands when there is.
+  "python3 -c \"import tomllib; tomllib.load(open('gate.toml', 'rb'))\"",
+]
+
+[hard_stops]
+# Paths that always wait for the owner, however green the checks are.
+# Each key is what the change means; each value is a list of regular expressions
+# matched against changed file paths. The rules file, the intent file and this
+# file are always hard stops, whether or not they are listed here.
+# Not decided yet: Dugan picks these. Empty means only the three files above stop.
+"a dependency" = []
+
+# Optional: changed lines that are hard stops, for example a new CI package.
+# [[hard_stop_lines]]
+# pattern = "pip install|apt-get install"
+# paths = "^\\.github/workflows/"   # regular expression; "" means any file
+# signs = "+"                       # "+" added lines only, "+-" added or removed
+# means = "a CI dependency"
+
+[shortcuts]
+# Added lines that fail the gate unless they carry "gate: allow <reason>".
+# Pattern = what it means. Add the project's language-specific ones.
+'\b(TODO|FIXME|XXX)\b' = "a deferred fix"
+
+[review]
+# Minutes to wait for Codex's review of the head commit. 0 means the gate does not wait for it.
+codex_wait_minutes = 0
+
+[look]
+# Files that carry the look and feel: styles, design tokens, assets, words shown
+# to users. A change to any of them is a hard stop and needs before-and-after
+# screenshots in the PR.
+# Not decided yet: Dugan picks these. Empty means nothing is protected so far.
+paths = []
