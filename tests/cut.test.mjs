@@ -51,3 +51,18 @@ test("the runs of a box are exactly the tiles it touches", () => {
     }
   }
 });
+
+test("once part of a cut fails, no more is asked for and no progress is shown", async () => {
+  let [failing, asked, shown] = [false, 0, 0];
+  const read = async (offset, length) => {
+    if (!failing) return outline.slice(offset, offset + length);
+    if (++asked === 1) throw new Error("lost");
+    await new Promise((done) => setTimeout(done, 5));
+    return outline.slice(offset, offset + length);
+  };
+  const { cut } = await (await openBig(read)).measure({ west: -1, south: -80, east: 1, north: 80 }); // nine pieces
+  failing = true;
+  await assert.rejects(cut(() => shown++), /lost/);
+  await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual({ asked, shown }, { asked: 6, shown: 0 });
+});

@@ -16,17 +16,24 @@ const RAD = Math.PI / 180;
 export const across = (lon) => (lon + 180) / 360;
 export const down = (lat) => (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2;
 
-/** Do every job, a few at a time. The first that fails stops the rest. */
+/** Do every job, a few at a time. Once one fails no more are started, and `going()` tells those under way. */
 async function each(jobs, work) {
+  let failed = false;
   const line = jobs.values();
+  const worker = async () => {
+    for (const job of line) {
+      if (failed) return;
+      await work(job, () => !failed);
+    }
+  };
   await Promise.all(
-    Array.from({ length: AT_ONCE }, async () => {
-      for (const job of line) await work(job);
-    }),
-  ).catch((e) => {
-    line.return?.();
-    throw e;
-  });
+    Array.from({ length: AT_ONCE }, () =>
+      worker().catch((e) => {
+        failed = true;
+        throw e;
+      }),
+    ),
+  );
 }
 
 /** The tiles a box touches at every zoom, as [first, past the last] tile numbers in order. */
@@ -124,8 +131,9 @@ export async function openBig(read) {
   async function cut(box, entries, tiles, bytes, progress) {
     const data = new Uint8Array(bytes);
     let done = 0;
-    await each(asks(tiles), async ({ from, past, tiles }) => {
+    await each(asks(tiles), async ({ from, past, tiles }, going) => {
       const piece = await read(long(56) + from, past - from);
+      if (!going()) return;
       for (const t of tiles) data.set(piece.subarray(t.from - from, t.from - from + t.length), t.to);
       done += tiles.reduce((sum, t) => sum + t.length, 0);
       progress(done / bytes);
