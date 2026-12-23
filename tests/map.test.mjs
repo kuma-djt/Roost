@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { fill, moved, projection, Source, tilesFor } from "../ui/map.js";
-import { layers, openMap, tileId } from "../ui/pmtiles.js";
+import { layers, leaves, openMap, tileId } from "../ui/pmtiles.js";
 
 const file = (path) => {
   const all = new Uint8Array(readFileSync(new URL(path, import.meta.url)));
@@ -114,6 +114,13 @@ test("the tiles asked for cover the box, also across the 180th meridian and near
       if (lat_deg < 80 && scale >= 1) assert.ok(Math.min(...xs) <= 0 && Math.max(...xs) >= 700 && Math.min(...ys) <= 0 && Math.max(...ys) >= 735);
     }
   }
+});
+
+test("tiles asked for together read a directory they share only once", async () => {
+  const reads = [];
+  const leaf = leaves(async (offset, length) => (reads.push(offset), new Uint8Array(length)), 100, 1);
+  await Promise.all([leaf({ offset: 5, length: 1 }), leaf({ offset: 5, length: 1 }), leaf({ offset: 9, length: 1 })]);
+  assert.deepEqual(reads, [105, 109]);
 });
 
 // The line and the polygon worked through in the Mapbox Vector Tile specification, sections 4.3.5.3 and 4.3.5.5.
