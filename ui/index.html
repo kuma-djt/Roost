@@ -38,13 +38,20 @@
   </header>
   <div class="both">
     <div class="map" id="map"></div>
-    <section class="list" aria-label="Tracks, nearest first">
+    <section class="list" aria-label="Tracks, nearest first, then sensors">
       <table>
         <thead><tr>
           <th scope="col">Name</th><th scope="col" class="from-here">Range</th><th scope="col" class="from-here">Bearing</th>
           <th scope="col" class="height">Height</th><th scope="col">Last heard</th>
         </tr></thead>
         <tbody id="rows"></tbody>
+      </table>
+      <table id="sensing" hidden>
+        <thead><tr>
+          <th scope="col">Sensors</th><th scope="col" class="from-here">Range</th><th scope="col" class="from-here">Bearing</th>
+          <th scope="col">Detections</th><th scope="col">Last heard</th>
+        </tr></thead>
+        <tbody id="sensors"></tbody>
       </table>
       <p id="note"></p>
     </section>
