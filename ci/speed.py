@@ -6,10 +6,11 @@ the test times how long each jump takes to arrive. Nothing leaves this machine. 
 root, with release builds:
 
   python3 ci/speed.py path/to/roost path/to/pidgin-adapt [--browser chromium] [--tracks 100,500]
-                      [--window] [--slow 4]
+                      [--window] [--slow 4] [--maps folder --at 32.7,-117.17]
 
 --window opens a real browser window, which is the number to trust on a machine with a screen;
 without it the browser draws off screen. --slow slows only the page's scripts, by that many times.
+--maps gives Roost a folder of street map files, and --at puts the aircraft over one of them.
 It takes about 40 seconds for each number of tracks, and prints one table.
 """
 
@@ -36,8 +37,6 @@ import record_demo as demo
 PORT, UDP = 7880, 17911
 ROOST = f"http://127.0.0.1:{PORT}"
 PROBE = "~ffffff"
-SETTINGS = {"roost": 1, "show": "all", "center": {"lat_deg": demo.NODE[0], "lon_deg": demo.NODE[1]},
-            "range_km": 100, "fade_after_s": 120}
 SAMPLES = 20
 # The owner's, 2026-12-23: on a Raspberry Pi 5 with 100 tracks. Judge them by the slower number.
 TARGETS = {"MESSAGE TO SCREEN": "250 ms", "page opened to first view": "1000 ms",
@@ -70,15 +69,15 @@ def end(process):
 class Feed:
     """`count` aircraft on circles, each reporting once a second, and the one that jumps."""
 
-    def __init__(self, count):
-        self.count, self.t, self.jumps = count, 0, 0
+    def __init__(self, count, at):
+        self.count, self.at, self.t, self.jumps = count, at, 0, 0
         self.out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.next = 0
 
     def aircraft(self, name, east, north, course):
         return {"hex": name, "flight": f"RUR{name[-4:].upper()} ", "gs": 400, "track": course, "alt_geom": 10000,
-                "lat": round(demo.NODE[0] + north / 111.2, 6),
-                "lon": round(demo.NODE[1] + east / (111.2 * math.cos(math.radians(demo.NODE[0]))), 6), "seen_pos": 0.1}
+                "lat": round(self.at[0] + north / 111.2, 6),
+                "lon": round(self.at[1] + east / (111.2 * math.cos(math.radians(self.at[0]))), 6), "seen_pos": 0.1}
 
     def send(self, aircraft):
         for i in range(0, len(aircraft), 50):  # under the largest datagram
@@ -168,9 +167,10 @@ class Browser:
         return reply["result"].get("value")
 
 
-# Two frames on: what was changed before the call has been drawn.
+# Resolves once the next frame is drawn, before anything the page put off until after it, such as the map's ground.
 PAGE = """
-globalThis.shown = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(Date.now()))));
+globalThis.shown = () => new Promise((done) => requestAnimationFrame(
+  () => scheduler.postTask(() => done(Date.now()), { priority: 'user-blocking' })));
 globalThis.seen = {};
 new MutationObserver(async () => {
   const row = [...document.querySelectorAll('#rows tr')].find((r) => r.querySelector('button').title.endsWith('%s'));
@@ -178,6 +178,51 @@ new MutationObserver(async () => {
   if (km && !(km in seen)) { seen[km] = 0; seen[km] = await shown(); }
 }).observe(document.getElementById('rows'), { childList: true, subtree: true, characterData: true });
 """ % PROBE
+
+
+# Taps as a person makes them, each timed until what it asked for has been drawn.
+TAPS = """
+const one = (css) => document.querySelector(css);
+// Checked on every change to the page, not by a timer: that could fire after the frame to be timed.
+const until = (ready) => new Promise((done) => {
+  if (ready()) return done();
+  const watch = new MutationObserver(() => ready() && (watch.disconnect(), done()));
+  watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+});
+const timed = async (tap, ready) => { const t = Date.now(); tap(); await until(ready); return await shown() - t; };
+// The map's ground is drawn just after a tap is answered. It must not count against the next tap.
+const settled = () => until(() => [...document.querySelectorAll('.credit')].every((c) => c.textContent || !c.offsetParent));
+const times = async (run) => {
+  const all = [];
+  for (let i = 0; i < 10; i++) { all.push(await run(i)); await settled(); await shown(); }
+  return all;
+};
+globalThis.answers = async () => {
+  one('#change').click();
+  one('[data-key=range]').click();
+  // Roost always offers three distances around the farthest track, then the one in use if it is farther.
+  const near = [...document.querySelectorAll('[data-key^=km]')].slice(1, 3).map((b) => b.dataset.key.slice(2));
+  // The rings come from Roost's answer, and the farthest is the distance that was tapped.
+  const all = await times((i) => {
+    const km = near[i % 2];
+    const ring = () => [...document.querySelectorAll('#preview .scale')].at(-1);
+    return timed(() => one('[data-key=km' + km + ']').click(), () => ring()?.textContent === km + ' km');
+  });
+  one('#show-view').click();
+  await until(() => !one('#look').hidden);
+  return all;
+};
+globalThis.views = () => times(async () => {
+  one('#change').click();
+  await shown();
+  await settled();
+  return timed(() => one('#show-view').click(), () => !one('#look').hidden);
+});
+globalThis.nights = () => times(async () => {
+  const before = one('#map canvas');
+  return timed(() => one('#night').click(), () => one('#map canvas') !== before);
+});
+"""
 
 
 def view():
@@ -221,7 +266,7 @@ def ms(times):
 
 def pidgin_alone(args, folder, count):
     """From a message sent to Pidgin's whole line."""
-    feed, times = Feed(count), []
+    feed, times = Feed(count, args.at), []
     process = pidgin(args, folder, subprocess.PIPE)
     time.sleep(0.5)
     for _ in range(SAMPLES):
@@ -237,11 +282,13 @@ def pidgin_alone(args, folder, count):
 def measure(args, folder, count):
     step("Pidgin alone")
     row = {"Pidgin alone, a message of up to 50 aircraft": ms(pidgin_alone(args, folder, count))}
-    (folder / "roost.json").write_text(json.dumps(SETTINGS))
+    (folder / "roost.json").write_text(json.dumps({
+        "roost": 1, "show": "all", "center": {"lat_deg": args.at[0], "lon_deg": args.at[1]}, "range_km": 100,
+        "fade_after_s": 120}))
     step("starting Roost", 10)
     began = time.time()
     roost = start([args.roost, "--registry", demo.REGISTRY, "--settings", folder / "roost.json", "--port", PORT,
-                   "--live", folder / "feed"], stdout=subprocess.DEVNULL)
+                   "--live", folder / "feed", *(["--maps", args.maps] if args.maps else [])], stdout=subprocess.DEVNULL)
     while True:
         try:
             view()
@@ -252,7 +299,7 @@ def measure(args, folder, count):
     with open(folder / "feed", "wb") as pipe:
         adapt = pidgin(args, folder, pipe)
     time.sleep(0.5)
-    feed = Feed(count)
+    feed = Feed(count, args.at)
     feed.wait(2)
 
     step("messages reaching Roost")
@@ -283,6 +330,10 @@ def measure(args, folder, count):
     drawn = browser.run("new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(Date.now()))))")
     row["page opened to first view"] = f"{drawn - began * 1000:.0f} ms"
     browser.run(PAGE)
+    if browser.run("Boolean(document.querySelector('#map canvas'))"):
+        while not browser.run("document.querySelector('#map .credit').textContent"):
+            time.sleep(0.002)
+        row["page opened to the map's ground drawn"] = f"{browser.run('shown()') - began * 1000:.0f} ms"
 
     step("messages reaching the screen", 120)
     times = []
@@ -297,8 +348,9 @@ def measure(args, folder, count):
 
     step("redraws and taps", 120)
     row["one redraw of the page"] = ms(browser.run(
-        """(async () => { const all = []; for (let i = 0; i < 20; i++) { const t = performance.now(); draw();
-           document.body.getBoundingClientRect(); all.push(performance.now() - t); await shown(); } return all; })()"""))
+        """(async () => { const all = []; for (let i = 0; i < 20; i++) { const t = performance.now();
+           dispatchEvent(new Event('resize')); document.body.getBoundingClientRect();
+           all.push(performance.now() - t); await shown(); } return all; })()"""))
 
     before, began = [spent(p) for p in (adapt, roost, browser.process)], time.time()
     feed.wait(5)
@@ -307,14 +359,11 @@ def measure(args, folder, count):
         f"{(b - a) / (time.time() - began) * 100:.0f}%" for a, b in zip(before, after)) + " of one core"
     row["memory: Pidgin, Roost"] = f"{memory_mb(adapt):.0f}, {memory_mb(roost):.0f} MB"
 
-    # A tap, to the new answer drawn. Each waits for the page's own reply to it.
-    tap = """(async () => { const all = []; for (let i = 0; i < 10; i++) { %s const t = Date.now(), old = answer;
-             %s while (answer === old) await new Promise((d) => setTimeout(d, 1));
-             all.push(await shown() - t); %s } return all; })()"""
-    row["tap an answer, preview redrawn"] = ms(browser.run(
-        "startAsking(); open = 'fade'; draw();" + tap % ("", "document.querySelector(`[data-key=s${i % 2 ? 300 : 60}]`).click();", "")))
-    row["tap Show my view, saved and drawn"] = ms(browser.run(tap % (
-        "startAsking(); draw();", "document.getElementById('show-view').click();", "")))
+    browser.run(TAPS)
+    row["tap an answer, preview redrawn"] = ms(browser.run("answers()"))
+    row["tap Show my view, saved and drawn"] = ms(browser.run("views()"))
+    if browser.run("Boolean(document.querySelector('#map canvas'))"):
+        row["tap Night, the map's ground drawn"] = ms(browser.run("nights()"))
     for process in (browser.process, adapt, roost):
         end(process)
     return row
@@ -328,7 +377,10 @@ def main():
     parser.add_argument("--tracks", default="100,500")
     parser.add_argument("--window", action="store_true")
     parser.add_argument("--slow", type=float, default=1)
+    parser.add_argument("--maps", type=pathlib.Path)
+    parser.add_argument("--at", default=",".join(map(str, demo.NODE)))
     args = parser.parse_args()
+    args.at = [float(n) for n in args.at.split(",")]
     if not args.browser:
         sys.exit("no chromium found; name one with --browser")
     args.roost, args.pidgin = args.roost.resolve(), args.pidgin.resolve()
