@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://s3.us-west-2.amazonaws.com">
+<title>Get a map for Roost</title>
+<link rel="stylesheet" href="../ui/style.css">
+<link rel="stylesheet" href="page.css">
+<script src="page.js" type="module"></script>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Get a map for Roost</h1>
+    <p>Move the box over your area.</p>
+  </div>
+</header>
+<main class="map" id="map">
+  <canvas id="ground" tabindex="0" aria-label="Map. Arrow keys move it, plus and minus zoom."></canvas>
+  <div id="box" tabindex="0" role="group" aria-label="Your area. Arrow keys move it.">
+    <button data-corner="left top" aria-label="Top left corner"></button>
+    <button data-corner="right top" aria-label="Top right corner"></button>
+    <button data-corner="left bottom" aria-label="Bottom left corner"></button>
+    <button data-corner="right bottom" aria-label="Bottom right corner"></button>
+  </div>
+  <div class="zoom">
+    <button id="closer" aria-label="Zoom in">+</button>
+    <button id="wider" aria-label="Zoom out">−</button>
+  </div>
+  <a class="credit" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
+</main>
+<footer>
+  <p role="status"><strong id="size"></strong><span id="more"></span></p>
+  <button id="get" class="main-button" disabled>Get this map</button>
+</footer>
+</body>
+</html>
