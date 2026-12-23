@@ -200,9 +200,11 @@ const times = async (run) => {
 globalThis.answers = async () => {
   one('#change').click();
   one('[data-key=range]').click();
+  // Roost always offers three distances around the farthest track, then the one in use if it is farther.
+  const near = [...document.querySelectorAll('[data-key^=km]')].slice(1, 3).map((b) => b.dataset.key.slice(2));
   // The rings come from Roost's answer, and the farthest is the distance that was tapped.
   const all = await times((i) => {
-    const km = i % 2 ? 100 : 50;
+    const km = near[i % 2];
     const ring = () => [...document.querySelectorAll('#preview .scale')].at(-1);
     return timed(() => one('[data-key=km' + km + ']').click(), () => ring()?.textContent === km + ' km');
   });
