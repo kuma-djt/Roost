@@ -67,6 +67,7 @@ let version = 0; // goes up when something new can be drawn
 const outline = new Source(piece("/outline.pmtiles").then((all) => openMap(async (at, length) => all.subarray(at, at + length), all.length)));
 const streets = new Map(); // by path and size, so a file still being copied is opened again
 const drawn = new WeakMap(); // the last picture in each box
+const next = new WeakMap(); // the look each box is about to be drawn with
 
 /**
  * The ground for one box: `{ canvas, credit, places, notes }`. `view` is the middle, the pixels in a
@@ -80,12 +81,22 @@ export function background(box, view, files, redraw) {
     if (!streets.has(key)) streets.set(key, new Source(openMap((at, length) => piece(`${path}/${at}/${length}`), bytes)));
   }
   const { center, ...rest } = view;
-  const key = JSON.stringify([rest, devicePixelRatio, version, here.map((f) => f.key)]);
+  const look = JSON.stringify([rest, devicePixelRatio]);
+  const key = JSON.stringify([look, version, here.map((f) => f.key)]);
   let last = drawn.get(box);
   let shift = last?.key === key ? moved(last.center, view) : null;
-  if (!shift) {
-    last = { key, center, ...paint(view, here.map((f) => ({ name: f.name, source: streets.get(f.key) }))) };
+  if (!shift && last?.look !== look && next.get(box) !== look) {
+    // Someone asked for a new look at the map. Drawing the ground is slow, so what they tapped shows
+    // first, over the last picture if it is still in the right place.
+    next.set(box, look);
+    requestAnimationFrame(() => setTimeout(redraw));
+    const fits = last && ["scale", "w", "h"].every((k) => last.view[k] === view[k]);
+    shift = fits ? moved(last.center, view) : null;
+    if (!shift) return { canvas: sea(view), places: [], notes: [], credit: "" };
+  } else if (!shift) {
+    last = { key, look, view, center, ...paint(view, here.map((f) => ({ name: f.name, source: streets.get(f.key) }))) };
     drawn.set(box, last);
+    next.delete(box);
     shift = [0, 0];
   }
   const [right, down] = shift;
@@ -105,6 +116,13 @@ export function moved(from, { center, scale, w, h }) {
   const reach = Math.hypot(w, h) / 2 / scale / EARTH_KM;
   const wrong = far * (reach + far / scale / EARTH_KM) * (1 + Math.abs(Math.tan(lat)));
   return Math.max(Math.abs(east), Math.abs(north)) <= SPARE && wrong < 0.5 ? [-east, north] : null;
+}
+
+/** What stands in for the ground until it is drawn. */
+function sea({ w, h }) {
+  const canvas = document.createElement("canvas");
+  Object.assign(canvas.style, { width: `${w}px`, height: `${h}px`, background: "var(--water)" });
+  return canvas;
 }
 
 function paint(box, files) {
