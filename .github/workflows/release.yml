@@ -39,6 +39,12 @@ jobs:
           curl -sS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:7878/api/view > view.json
           kill $!
           jq -e '.view.tracks | length == 10' view.json
+      # The check stands in for the world's map with the outline, which the download leaves out. The ARM machine has no Chrome.
+      - name: Its page makes a street map file, as docs/maps.md says
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          cp ui/outline.pmtiles "$RUNNER_TEMP"/try/roost-*/ui/
+          cd "$RUNNER_TEMP"/try/roost-* && python3 "$GITHUB_WORKSPACE/ci/get_map_check.py"
       - name: Build Pidgin at the commit Cargo.lock pins
         run: |
           rev=$(grep -oPm1 'pidgin\?rev=\K[0-9a-f]+' Cargo.lock)
