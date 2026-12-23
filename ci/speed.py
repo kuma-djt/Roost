@@ -21,6 +21,7 @@ import pathlib
 import platform
 import random
 import shutil
+import signal
 import socket
 import statistics
 import subprocess
@@ -41,8 +42,18 @@ SAMPLES = 20
 running = []
 
 
+def step(what, seconds=60):
+    """Start a step that must be over in `seconds`, so nothing that failed is waited on forever."""
+    def late(*_):
+        gone = [p.args[0] for p in running if p.poll() is not None]
+        sys.exit(f"FAILED: {what} took over {seconds} s." + "".join(f"\n{p} has ended." for p in gone))
+
+    signal.signal(signal.SIGALRM, late)
+    signal.alarm(seconds)
+
+
 def start(command, **how):
-    process = subprocess.Popen([str(c) for c in command], stderr=subprocess.DEVNULL, **how)
+    process = subprocess.Popen([str(c) for c in command], **how)
     running.append(process)
     return process
 
@@ -118,7 +129,7 @@ class Browser:
                  *([] if window else ["--headless"]),
                  *(["--no-sandbox"] if os.geteuid() == 0 else [])]
         self.process = start([program, *flags, "about:blank"], preexec_fn=pipes, close_fds=False,
-                             stdout=subprocess.DEVNULL)
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(theirs_in)
         os.close(theirs_out)
         self.turn, self.rest = 0, b""
@@ -221,8 +232,10 @@ def pidgin_alone(args, folder, count):
 
 
 def measure(args, folder, count):
+    step("Pidgin alone")
     row = {"Pidgin alone, a message of up to 50 aircraft": ms(pidgin_alone(args, folder, count))}
     (folder / "roost.json").write_text(json.dumps(SETTINGS))
+    step("starting Roost", 10)
     began = time.time()
     roost = start([args.roost, "--registry", demo.REGISTRY, "--settings", folder / "roost.json", "--port", PORT,
                    "--live", folder / "feed"], stdout=subprocess.DEVNULL)
@@ -239,6 +252,7 @@ def measure(args, folder, count):
     feed = Feed(count)
     feed.wait(2)
 
+    step("messages reaching Roost")
     times = []
     for _ in range(SAMPLES):
         feed.wait(random.uniform(0.05, 0.3))
@@ -257,6 +271,7 @@ def measure(args, folder, count):
         times.append((time.time() - began) * 1000)
     row["Roost answers the page"] = f"{ms(times)}, {size / 1024:.0f} KB"
 
+    step("opening the page")
     browser = Browser(args.browser, folder, args.window, args.slow)
     began = time.time()
     browser.call("Page.navigate", url=ROOST)
@@ -266,21 +281,18 @@ def measure(args, folder, count):
     row["page opened to first view"] = f"{drawn - began * 1000:.0f} ms"
     browser.run(PAGE)
 
+    step("messages reaching the screen", 120)
     times = []
     for _ in range(SAMPLES):
         feed.wait(random.uniform(0.05, 1.05))
         at, km = feed.jump()
         key = json.dumps(f"{km:.1f} km")
-        for _ in range(1000):
+        while not (shown := browser.run(f"seen[{key}] || 0")):
             feed.wait(0.01)
-            shown = browser.run(f"seen[{key}] || 0")
-            if shown:
-                break
-        else:
-            sys.exit(f"the page never showed the jump to {key}")
         times.append(shown - at * 1000)
     row["MESSAGE TO SCREEN"] = ms(times)
 
+    step("redraws and taps", 120)
     row["one redraw of the page"] = ms(browser.run(
         """(async () => { const all = []; for (let i = 0; i < 20; i++) { const t = performance.now(); draw();
            document.body.getBoundingClientRect(); all.push(performance.now() - t); await shown(); } return all; })()"""))
