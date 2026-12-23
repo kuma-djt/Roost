@@ -203,6 +203,7 @@ async function fetchMap() {
   try {
     progress(0);
     const file = new Blob(await found.cut(progress));
+    progress(1); // Stop may have been pressed while the file was put together
     const link = document.createElement("a");
     link.href = URL.createObjectURL(file);
     link.download = name;
