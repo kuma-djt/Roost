@@ -328,3 +328,14 @@ fn a_map_of_sensors_alone_has_a_middle_and_leaves_out_what_is_past_its_reach() {
     let v = view(&[line], &settings);
     assert_eq!((v.sensors[0].count, v.sensors[0].drawn.len()), (1, 0));
 }
+
+#[test]
+fn a_view_says_how_far_its_detections_go_even_past_its_reach() {
+    let line = pidgin("cat048", "plot-primary");
+    let radar = &line["outcomes"][0]["envelope"]["detection"]["sensor"]["position"];
+    let middle = around(radar["lat_deg"].as_f64().unwrap(), radar["lon_deg"].as_f64().unwrap());
+    let v = view(&[line], &Settings { range: Range::Km(1.0), ..middle });
+    assert_eq!(v.sensors[0].drawn.len(), 0);
+    // The plot is 12.5 nautical miles out.
+    assert!((v.sensed_km - 23.15).abs() < 0.25, "{}", v.sensed_km);
+}

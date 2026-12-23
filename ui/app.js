@@ -202,9 +202,9 @@ const questions = {
     text: "How far out do you want to see?",
     choices() {
       // Round distances, up to the first that holds everything heard.
-      const { tracks, sensors } = answer.view;
+      const { tracks, sensed_km } = answer.view;
       const far = tracks.map((t) => t.range_km ?? 0);
-      const farthest = Math.max(0, ...far, ...sensors.map((s) => s.at?.range_km ?? 0));
+      const farthest = Math.max(sensed_km, ...far);
       const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500];
       const last = steps.findIndex((s) => s >= farthest);
       const end = last < 0 ? steps.length : Math.max(last + 1, 3);

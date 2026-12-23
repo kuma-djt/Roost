@@ -206,6 +206,8 @@ pub struct View {
     /// None when nothing gives the map a middle yet.
     pub center: Option<Point>,
     pub radius_km: f64,
+    /// How far from the middle the farthest sensor or detection is, on the map or past its reach.
+    pub sensed_km: f64,
     /// Nearest first.
     pub tracks: Vec<Shown>,
     pub sensors: Vec<ShownSensor>,
@@ -360,10 +362,8 @@ impl Tracks {
             })
             .collect();
         tracks.sort_by(|a, b| a.range_km.unwrap_or(0.0).total_cmp(&b.range_km.unwrap_or(0.0)));
-        let radius_km = reach_km(
-            &settings.range,
-            tracks.iter().filter_map(|t| t.range_km).chain(center.into_iter().flat_map(sensed_km)),
-        );
+        let sensed_km = center.into_iter().flat_map(sensed_km).fold(0.0, f64::max);
+        let radius_km = reach_km(&settings.range, tracks.iter().filter_map(|t| t.range_km).chain([sensed_km]));
         let sensors = sensors
             .into_iter()
             .map(|(id, s, detections)| ShownSensor {
@@ -399,6 +399,7 @@ impl Tracks {
         View {
             center,
             radius_km,
+            sensed_km,
             tracks,
             sensors,
             feeds,
