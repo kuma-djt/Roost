@@ -30,31 +30,40 @@ let open = "show"; // the question that is open
 let typed = null; // a node position being typed: { lat, lon } as text
 let picked = null; // the track picked on the map or in the list
 let asked = 0; // counts requests, so a slow answer never overwrites a newer one
-let saving = false; // no refresh goes out while settings are being saved, or it would hide the reply
+let waiting = null; // stops the request still unanswered, when a newer one replaces it
+let problem = ""; // why what a person last asked for was refused, shown until they ask for something else
 
 // ---- Talking to Roost
 
+/** True when `answer` is new, false when something is wrong, null when a newer request took over. */
 async function ask(method, path, settings) {
   const turn = ++asked;
+  waiting?.abort();
+  waiting = new AbortController();
+  if (!path.includes("?after=")) problem = "";
   let reply, body;
   try {
     reply = await fetch(path, {
       method,
+      signal: waiting.signal,
       headers: settings && { "Content-Type": "application/json" },
       body: settings && JSON.stringify(settings),
     });
     body = await reply.json();
   } catch {
+    if (turn !== asked) return null;
+    waiting = null;
     trouble("Roost has stopped answering. What you see is no longer up to date. Start Roost again on this machine.");
     return false;
   }
-  if (turn !== asked) return false;
+  if (turn !== asked) return null;
+  waiting = null;
   if (!reply.ok) {
-    trouble(body.problems.join("\n"));
+    trouble((problem = body.problems.join("\n")));
     return false;
   }
   answer = body;
-  const said = [];
+  const said = problem ? [problem] : [];
   if (body.refused.length) said.push(`The settings file was not used:\n${body.refused.join("\n")}\nIt is kept as it is until you press Show my view.`);
   const { stopped, never_heard: never } = body.source.live ?? { stopped: [], never_heard: [] };
   if (stopped.length) said.push(`Pidgin has stopped sending ${and(stopped.map((f) => kind(f).many))}. What you see of them is no longer up to date.`);
@@ -63,14 +72,20 @@ async function ask(method, path, settings) {
   return true;
 }
 
-const refresh = () => (draft ? ask("POST", "/api/view", draft) : ask("GET", "/api/view"));
+/** Ask for the view now, or with `after`, once there is something newer than that version. */
+const refresh = (after = "") => (draft ? ask("POST", `/api/view${after}`, draft) : ask("GET", `/api/view${after}`));
 
-async function tick() {
-  if (!saving && (await refresh())) {
+async function follow() {
+  // What a person just asked for is answered first.
+  const got = waiting ? null : await refresh(answer ? `?after=${answer.version}` : "");
+  const began = performance.now();
+  if (got) {
     if (!draft && !answer.answered) startAsking();
     draw();
   }
-  setTimeout(tick, 1000);
+  // Ten times a second at most, and slower where drawing is slow, so taps are still answered.
+  const rest = Math.max(100, 3 * (performance.now() - began));
+  setTimeout(follow, got === false ? 1000 : rest);
 }
 
 function trouble(text) {
@@ -413,10 +428,7 @@ $("show-view").addEventListener("click", async () => {
     $("typed-help").scrollIntoView({ block: "nearest" });
     return;
   }
-  saving = true;
-  const saved = await ask("PUT", "/api/settings", draft);
-  saving = false;
-  if (saved) {
+  if (await ask("PUT", "/api/settings", draft)) {
     draft = null;
     draw();
   }
@@ -432,4 +444,4 @@ function night(on) {
 $("night").addEventListener("click", () => night(!document.documentElement.classList.contains("night")));
 night(matchMedia("(prefers-color-scheme: dark)").matches);
 addEventListener("resize", () => answer && draw());
-tick();
+follow();
