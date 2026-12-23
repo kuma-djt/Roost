@@ -29,6 +29,7 @@ const SHAPES = {
 const TURNS = new Set(["aircraft", "boat"]);
 
 let answer = null; // the last good answer from Roost
+let answeredAt = 0; // when it came, on the page's own clock
 let draft = null; // the settings being asked about, or null while looking at the view
 let open = "show"; // the question that is open
 let typed = null; // a node position being typed: { lat, lon } as text
@@ -39,17 +40,20 @@ let problem = ""; // why what a person last asked for was refused, shown until t
 
 // ---- Talking to Roost
 
+const PATIENCE = 3000; // ms; Roost answers within a second even when there is no news
+
 /** True when `answer` is new, false when something is wrong, null when a newer request took over. */
 async function ask(method, path, settings) {
   const turn = ++asked;
   waiting?.abort();
-  waiting = new AbortController();
+  const request = (waiting = new AbortController());
+  const late = setTimeout(() => request.abort(), PATIENCE);
   if (!path.includes("?after=")) problem = "";
   let reply, body;
   try {
     reply = await fetch(path, {
       method,
-      signal: waiting.signal,
+      signal: request.signal,
       headers: settings && { "Content-Type": "application/json" },
       body: settings && JSON.stringify(settings),
     });
@@ -58,7 +62,13 @@ async function ask(method, path, settings) {
     if (turn !== asked) return null;
     waiting = null;
     trouble("Roost has stopped answering. What you see is no longer up to date. Start Roost again on this machine.");
+    if (answer) {
+      answer = outdated();
+      draw();
+    }
     return false;
+  } finally {
+    clearTimeout(late);
   }
   if (turn !== asked) return null;
   waiting = null;
@@ -67,6 +77,7 @@ async function ask(method, path, settings) {
     return false;
   }
   answer = body;
+  answeredAt = performance.now();
   const said = problem ? [problem] : [];
   if (body.maps_problem) said.push(`Roost ${body.maps_problem}.`);
   if (body.refused.length) said.push(`The settings file was not used:\n${body.refused.join("\n")}\nIt is kept as it is until you press Show my view.`);
@@ -75,6 +86,16 @@ async function ask(method, path, settings) {
   if (never.length) said.push(`Nothing came from ${and(never)} before it ended. The terminal Pidgin was started from says why.`);
   trouble(said.join("\n"));
   return true;
+}
+
+/** The last answer once Roost has gone quiet: everything in it is as old as it is now, and none of it is live. */
+function outdated() {
+  const more = Math.round((performance.now() - answeredAt) / 1000);
+  answeredAt += more * 1000;
+  const old = (list) => list.map((one) => ({ ...one, age_s: one.age_s + more, quiet: true }));
+  const { tracks, sensors, feeds } = answer.view;
+  const view = { ...answer.view, tracks: old(tracks), sensors: old(sensors), feeds: feeds.map((f) => ({ ...f, hearing: false })) };
+  return { ...answer, view };
 }
 
 /** Ask for the view now, or with `after`, once there is something newer than that version. */

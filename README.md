@@ -42,6 +42,7 @@ To restart one feed without restarting Roost, use a named pipe: `mkfifo ais.pipe
 
 - **Fading goes by position.** "Last heard" is the time since a track's last position. A later message without one does not make an old position look fresh.
 - **Faded tracks don't stretch the map.** When it fits everything, it fits what is still heard. A faded track past its edge stays in the list, and is counted under it.
+- **A stopped Roost looks stopped.** If Roost doesn't answer the page for about four seconds, the page says so, every track fades and the ages keep counting.
 - **Missing is said, never guessed.** A height is a number with its reference, or "not sent", "not known" or "held back". A track with no position is counted under the list, not drawn.
 - **A detection is not a track.** What a radar or a SAPIENT sensor reports is drawn by what the report knows: a cross where something is, a wedge when only its direction is known (running off the map, because the distance is not known), a dashed circle when only its distance is. Each sensor has one row under the tracks with how many it has reported lately; tap it to see which are its own. The words beside a cross are the source's.
 - **Nothing is dropped quietly.** What Pidgin rejected, and any record Pidgin's checks refuse here, is counted with its reason under "See why".
