@@ -111,9 +111,11 @@ class Browser:
             os.dup2(a, 3)
             os.dup2(b, 4)
 
+        # Chromium calls home unless it can find nothing but this machine.
         flags = ["--remote-debugging-pipe", f"--user-data-dir={folder}/browser", "--no-first-run",
                  "--window-size=1280,800", "--no-proxy-server",
-                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",  # Chromium calls home otherwise *([] if window else ["--headless"]),
+                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                 *([] if window else ["--headless"]),
                  *(["--no-sandbox"] if os.geteuid() == 0 else [])]
         self.process = start([program, *flags, "about:blank"], preexec_fn=pipes, close_fds=False,
                              stdout=subprocess.DEVNULL)
