@@ -8,7 +8,9 @@ use roost::settings::{Center, Range, Settings, Show};
 use roost::tracks::{Reading, Tracks, View};
 use serde_json::{Value, json};
 
-const FEEDS: [&str; 7] = ["adsb", "ais", "cat062", "cot", "klv", "mavlink", "meshcore"];
+/// Every format Pidgin takes in, at the commit Cargo.toml pins.
+const FEEDS: [&str; 10] =
+    ["adsb", "ais", "cat048", "cat062", "cot", "klv", "mavlink", "meshcore", "remoteid", "sapient"];
 
 /// What Pidgin's own pidgin-adapt printed for one of its fixtures.
 fn pidgin(feed: &str, fixture: &str) -> Value {
