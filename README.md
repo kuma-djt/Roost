@@ -58,6 +58,18 @@ The choices are kept in one file: [docs/settings.md](docs/settings.md).
 - **Two receivers on one feed count as one.** The page says a feed has stopped only when both have.
 - **Only this machine can open the page.** It listens on 127.0.0.1.
 
+## How fast it is
+
+[ci/speed.py](ci/speed.py) times every step from a feed message reaching Pidgin to it showing on the page, with made-up aircraft and a real Chromium. On a Raspberry Pi with its desktop running, from this folder, with Pidgin's main branch checked out beside it:
+
+```sh
+cargo build --release
+(cd ../pidgin/core && cargo build --release)
+python3 ci/speed.py target/release/roost ../pidgin/core/target/release/pidgin-adapt --window
+```
+
+It prints one table, beside the targets for a Pi 5 with 100 tracks: a new position on the screen within a quarter of a second, a tap answered within a tenth, and the first view within a second of opening the page. No number has been taken on a Pi yet.
+
 ## Working on it
 
 Read [docs/standing-rules.md](docs/standing-rules.md) and [docs/intent.md](docs/intent.md) first. The look is in `ui/`, and is the owner's.
