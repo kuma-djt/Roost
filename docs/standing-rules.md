@@ -4,7 +4,7 @@ Every contributor, human or agent, reads this file before changing anything in t
 
 ## What this project is
 
-Not settled yet. Nothing gets built until the north star in `docs/intent.md` is.
+Roost is an open source, display-only viewer that sits beside Pidgin on an edge node, for a user with no field rep and no internet. The north star and locked decisions are in `docs/intent.md`. Out of scope for now: a model on the node, until one is tested on a real Pi.
 
 ## Rules
 
