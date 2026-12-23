@@ -36,6 +36,7 @@ Looks and flows the owner has picked, with the reason in a line. Agents build to
 | 2026-12-23 | Roost asks with one sentence whose parts can be tapped ("Finish the sentence"), over one question at a time or a view to fix | Picked from three pictures; changing the view later means tapping the same sentence |
 | 2026-12-23 | The map and the list side by side, over map first or list first | Picked from three pictures; both are always visible, and tapping a row rings it on the map |
 | 2026-12-23 | Someone online gets a map file by moving a box on a web page, over Roost writing a request or a list of places | Picked from three pictures |
+| 2026-12-23 | A track silent for over an hour leaves the map and the list, and is counted with the other counts under the list, over a last row in the list or a line at the top | Picked from three pictures |
 | 2026-12-23 | A scale bar, in place of range, bearing and rings while the map has no chosen middle | "I think the scale bar is good for what we're using." |
 
 ## Rejected
