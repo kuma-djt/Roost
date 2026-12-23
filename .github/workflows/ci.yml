@@ -23,3 +23,16 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+
+  live:
+    name: live feeds from the real Pidgin
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build Pidgin at the commit Cargo.lock pins
+        run: |
+          rev=$(grep -oPm1 'pidgin\?rev=\K[0-9a-f]+' Cargo.lock)
+          cargo install --locked --git https://github.com/kuma-djt/pidgin --rev "$rev" --root "$RUNNER_TEMP/pidgin" --bin pidgin-adapt pidgin-adapters
+      - run: cargo build --locked
+      - run: python3 ci/live_check.py target/debug/roost "$RUNNER_TEMP/pidgin/bin/pidgin-adapt"

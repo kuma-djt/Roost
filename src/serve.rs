@@ -1,16 +1,19 @@
 //! The page, on this machine only. Three things can be asked for: the page's own files, the view,
-//! and a change to the settings file. Nothing here can reach a feed or another machine.
+//! and a change to the settings file. Live feeds are read from pipes another program fills;
+//! nothing here can send to a feed or reach another machine.
 
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
+use pidgin_core::Registry;
 use serde_json::{Value, json};
 
-use crate::read::Event;
+use crate::read::{self, Event, Heard};
 use crate::settings::{self, Settings};
 use crate::tracks::Tracks;
 
@@ -26,16 +29,30 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ("/atkinson-800.woff2", "font/woff2", include_bytes!("../ui/atkinson-800.woff2")),
 ];
 
-/// A recording being played at the speed it was heard, and the settings that shape the view.
+/// What is being heard, and the settings that shape the view of it.
 pub struct Roost {
     path: PathBuf,
     state: Mutex<State>,
 }
 
+/// Where the records come from.
+enum Source {
+    /// Played at the speed it was heard, from `started_ms`.
+    Recording { events: Vec<Event>, played: usize, started_ms: u64 },
+    /// One pipe for each running `pidgin-adapt`.
+    Live(Vec<Pipe>),
+}
+
+struct Pipe {
+    path: PathBuf,
+    /// Pidgin's name for the feed, once it has said one.
+    feed: Option<String>,
+    /// The program filling the pipe has gone.
+    stopped: bool,
+}
+
 struct State {
-    events: Vec<Event>,
-    /// How many of `events` have been played.
-    played: usize,
+    source: Source,
     tracks: Tracks,
     settings: Option<Settings>,
     /// Why the settings file on disk was refused, until a good one replaces it.
@@ -49,11 +66,22 @@ pub struct Answer {
 }
 
 impl Roost {
-    /// `events` may come from several recordings, in any order. A settings file that is missing
-    /// means the questions have not been answered; one that is refused is kept, and said.
-    pub fn new(mut events: Vec<Event>, path: PathBuf) -> io::Result<Roost> {
+    /// Play recordings, starting at `now_ms`. `events` may come from several, in any order.
+    pub fn recording(mut events: Vec<Event>, settings: PathBuf, now_ms: u64) -> io::Result<Roost> {
         events.sort_by_key(|e| e.at_ms);
-        let (settings, refused) = match std::fs::read(&path) {
+        Roost::new(Source::Recording { events, played: 0, started_ms: now_ms }, settings)
+    }
+
+    /// Show live feeds. [`Roost::follow`] reads each pipe.
+    pub fn live(pipes: &[PathBuf], settings: PathBuf) -> io::Result<Roost> {
+        let pipes = pipes.iter().map(|p| Pipe { path: p.clone(), feed: None, stopped: false }).collect();
+        Roost::new(Source::Live(pipes), settings)
+    }
+
+    /// A settings file that is missing means the questions have not been answered; one that is
+    /// refused is kept, and said.
+    fn new(source: Source, path: PathBuf) -> io::Result<Roost> {
+        let (settings, refused) = match fs::read(&path) {
             Ok(bytes) => match settings::parse(&bytes) {
                 Ok(s) => (Some(s), Vec::new()),
                 Err(problems) => (None, problems),
@@ -61,21 +89,52 @@ impl Roost {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (None, Vec::new()),
             Err(e) => return Err(e),
         };
-        Ok(Roost { path, state: Mutex::new(State { events, played: 0, tracks: Tracks::default(), settings, refused }) })
+        Ok(Roost { path, state: Mutex::new(State { source, tracks: Tracks::default(), settings, refused }) })
     }
 
-    /// Answer one request, `elapsed` after the recording started playing.
-    pub fn answer(&self, method: &str, path: &str, body: &[u8], elapsed: Duration) -> Answer {
+    fn state(&self) -> MutexGuard<'_, State> {
         // A panic elsewhere must not take the display down with it.
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Read live pipe `n` for as long as Roost runs. When the program filling it goes, opening it
+    /// again waits for the next one.
+    pub fn follow(&self, n: usize, registry: &Registry) -> io::Result<()> {
+        let path = match &self.state().source {
+            Source::Live(pipes) => pipes[n].path.clone(),
+            Source::Recording { .. } => return Ok(()),
+        };
+        loop {
+            let ended = self.until_closed(n, &path, registry);
+            self.state().stop(n);
+            ended?;
+            // Opening a named pipe waits for a program to fill it; a shell's <(command) is over at once.
+            thread::sleep(Duration::from_secs(1));
+        }
+    }
+
+    fn until_closed(&self, n: usize, path: &Path, registry: &Registry) -> io::Result<()> {
+        let mut pipe = BufReader::new(File::open(path)?);
+        let mut line = Vec::new();
+        while pipe.read_until(b'\n', &mut line)? > 0 {
+            let events = read::live(&String::from_utf8_lossy(&line), registry, now_ms());
+            self.state().hear(n, &events);
+            line.clear();
+        }
+        Ok(())
+    }
+
+    /// Answer one request at `now_ms`, in milliseconds since 1970.
+    pub fn answer(&self, method: &str, path: &str, body: &[u8], now_ms: u64) -> Answer {
+        let mut state = self.state();
         match (method, path) {
             ("GET", "/api/view") => {
                 let settings = state.settings.clone().unwrap_or_default();
-                state.view(&settings, elapsed)
+                state.view(&settings, now_ms)
             }
             // A view of settings not saved yet: what the questions show beside them.
             ("POST", "/api/view") => match settings::parse(body) {
-                Ok(settings) => state.view(&settings, elapsed),
+                Ok(settings) => state.view(&settings, now_ms),
                 Err(problems) => refused(problems),
             },
             ("PUT", "/api/settings") => match settings::parse(body) {
@@ -83,7 +142,7 @@ impl Roost {
                     Ok(()) => {
                         state.settings = Some(settings.clone());
                         state.refused.clear();
-                        state.view(&settings, elapsed)
+                        state.view(&settings, now_ms)
                     }
                     Err(e) => json(
                         "500 Internal Server Error",
@@ -104,7 +163,6 @@ impl Roost {
 
     /// Serve this machine until the process stops.
     pub fn serve(&self, listener: &TcpListener) -> io::Result<()> {
-        let started = Instant::now();
         let port = listener.local_addr()?.port();
         thread::scope(|scope| {
             for stream in listener.incoming() {
@@ -112,7 +170,7 @@ impl Roost {
                     Ok(stream) => {
                         scope.spawn(move || {
                             // A browser that hangs up early is not a fault worth reporting.
-                            let _ = self.connection(stream, port, started);
+                            let _ = self.connection(stream, port);
                         });
                     }
                     Err(e) => eprintln!("roost: a connection failed: {e}"),
@@ -122,11 +180,11 @@ impl Roost {
         Ok(())
     }
 
-    fn connection(&self, stream: TcpStream, port: u16, started: Instant) -> io::Result<()> {
+    fn connection(&self, stream: TcpStream, port: u16) -> io::Result<()> {
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         stream.set_write_timeout(Some(Duration::from_secs(5)))?;
         let answer = match request(&stream, port)? {
-            Ok(r) => self.answer(&r.method, &r.path, &r.body, started.elapsed()),
+            Ok(r) => self.answer(&r.method, &r.path, &r.body, now_ms()),
             Err(why) => json("400 Bad Request", &json!({"problems": [why]})),
         };
         let mut out = &stream;
@@ -143,24 +201,77 @@ impl Roost {
 }
 
 impl State {
-    fn view(&mut self, settings: &Settings, elapsed: Duration) -> Answer {
-        let first_ms = self.events.first().map_or(0, |e| e.at_ms);
-        let now_ms = first_ms + elapsed.as_millis() as u64;
-        while let Some(event) = self.events.get(self.played).filter(|e| e.at_ms <= now_ms) {
+    fn hear(&mut self, n: usize, events: &[Event]) {
+        for event in events {
             self.tracks.hear(event.at_ms, &event.heard);
-            self.played += 1;
         }
+        if let Source::Live(pipes) = &mut self.source {
+            let feed = events.iter().find_map(|e| match &e.heard {
+                Heard::Record(envelope) => Some(envelope.source.system.clone()),
+                Heard::Rejected { feed, .. } => (feed != read::UNNAMED).then(|| feed.clone()),
+            });
+            pipes[n].feed = feed.or(pipes[n].feed.take());
+            pipes[n].stopped = false;
+        }
+    }
+
+    fn stop(&mut self, n: usize) {
+        if let Source::Live(pipes) = &mut self.source {
+            pipes[n].stopped = true;
+        }
+    }
+
+    fn view(&mut self, settings: &Settings, now_ms: u64) -> Answer {
+        let (now_ms, stopped, source) = match &mut self.source {
+            Source::Recording { events, played, started_ms } => {
+                let now_ms = events.first().map_or(0, |e| e.at_ms) + now_ms.saturating_sub(*started_ms);
+                while let Some(event) = events.get(*played).filter(|e| e.at_ms <= now_ms) {
+                    self.tracks.hear(event.at_ms, &event.heard);
+                    *played += 1;
+                }
+                (now_ms, Vec::new(), json!({"recording": {"ended": *played == events.len()}}))
+            }
+            Source::Live(pipes) => {
+                // Two receivers can share a feed; it has stopped when both have.
+                let (gone, open): (Vec<&Pipe>, Vec<&Pipe>) = pipes.iter().partition(|p| p.stopped);
+                let mut stopped: Vec<String> = gone
+                    .iter()
+                    .filter(|p| open.iter().all(|o| o.feed != p.feed))
+                    .filter_map(|p| p.feed.clone())
+                    .collect();
+                stopped.sort();
+                stopped.dedup();
+                let never: Vec<_> =
+                    gone.iter().filter(|p| p.feed.is_none()).map(|p| p.path.display().to_string()).collect();
+                let source = json!({"live": {"stopped": stopped, "never_heard": never}});
+                (now_ms, stopped, source)
+            }
+        };
         json(
             "200 OK",
             &json!({
                 "settings": settings.to_json(),
                 "answered": self.settings.is_some(),
                 "refused": self.refused,
-                "ended": self.played == self.events.len(),
-                "view": self.tracks.view(settings, now_ms),
+                "source": source,
+                "view": self.tracks.view(settings, now_ms, &stopped),
             }),
         )
     }
+}
+
+/// This node's clock, the one Pidgin stamps arrivals with.
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
+
+/// Refuse a path that is not a pipe: a file would be read once and then look like a feed that stopped.
+pub fn is_pipe(path: &Path) -> io::Result<()> {
+    let kind = fs::metadata(path)?.file_type();
+    if kind.is_file() || kind.is_dir() {
+        return Err(io::Error::other("not a pipe; to play a recording, leave out --live"));
+    }
+    Ok(())
 }
 
 fn json(status: &'static str, body: &Value) -> Answer {

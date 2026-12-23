@@ -88,7 +88,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 [[package]]
 name = "pidgin-core"
 version = "0.2.0"
-source = "git+https://github.com/kuma-djt/pidgin?rev=433c4556d372da925a5a71bffb255125467c16ad#433c4556d372da925a5a71bffb255125467c16ad"
+source = "git+https://github.com/kuma-djt/pidgin?rev=e6c82049f01318075d309ddeec64138506997598#e6c82049f01318075d309ddeec64138506997598"
 dependencies = [
  "base64",
  "serde",
