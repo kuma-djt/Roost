@@ -348,14 +348,16 @@ function drawSensor(picture, s, spot, scale, labels) {
   return { s, at, crosses, names };
 }
 
+/** Draw the map in `box`. Returns how many tracks are past its edges, which only faded ones can be when it fits them all. */
 function drawMap(box, labels) {
   const { center, radius_km: radius, tracks, sensors } = answer.view;
   const { width: w, height: h } = box.getBoundingClientRect();
-  if (!w || !h) return;
+  if (!w || !h) return 0;
   if (!center) {
     const follow = answer.settings.center.follow;
     const why = follow ? `${follow} has not been heard with a position yet, so the map has no middle.` : "Listening. Nothing with a position has been heard yet.";
-    return replace(box, el("p", {}, why));
+    replace(box, el("p", {}, why));
+    return 0;
   }
   const [cx, cy] = [w / 2, h / 2];
   const scale = (Math.min(w, h) / 2 - 30) / radius;
@@ -444,6 +446,7 @@ function drawMap(box, labels) {
   bar.style.width = `${step * scale}px`; // set here, not as an attribute, which the page's own rules refuse
   const notes = under.notes.map(([strong, rest]) => el("p", {}, el("strong", {}, strong), ` ${rest}`));
   replace(box, under.canvas, picture, bar, el("div", { class: "credit" }, under.credit), ...(labels && notes.length ? [el("div", { class: "map-notes" }, ...notes)] : []));
+  return placed.filter(({ x, y }) => x < 0 || x > w || y < 0 || y > h).length;
 }
 
 const redraw = () => answer && draw();
@@ -537,7 +540,7 @@ function drawLook() {
     `${recording ? "hearing" : "Hearing"} ${count(feeds.filter((f) => f.hearing).length, "feed")}`,
     ...(missing.length ? [`not hearing ${and(missing)}`] : []),
   ].join(", ");
-  drawMap($("map"), true);
+  const off = drawMap($("map"), true);
   $("look").classList.toggle("unmeasured", !measured());
   drawRows(tracks.filter((t) => t.inside));
   drawSensors(sensors);
@@ -546,6 +549,7 @@ function drawLook() {
   const refused = rejected.reduce((n, r) => n + r.count, 0);
   const notes = [
     outside && `${count(outside, "track")} farther out than ${answer.settings.range_km} km.`,
+    off && answer.settings.range_km === "fit" && `${count(off, "faded track is", "faded tracks are")} off the map.`,
     lost && `${lost} heard with no position.`,
     nowhere && `${count(nowhere, "detection")} with nothing to place ${nowhere === 1 ? "it" : "them"} by.`,
     other && `${other} heard that ${other === 1 ? "is not a track" : "are not tracks"}.`,

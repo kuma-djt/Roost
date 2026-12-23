@@ -153,6 +153,23 @@ fn a_feed_that_stopped_fades_at_once_and_no_other_does() {
 }
 
 #[test]
+fn a_map_that_fits_everything_is_not_stretched_by_a_faded_track() {
+    // The boat, last heard ten minutes before the drone, is about 1,100 km from it.
+    let boat = moved(pidgin("ais", "type1-under-way"), 0.0, 0.0);
+    let received = |l: &Value| l["outcomes"][0]["envelope"]["time"]["received_at"]["s"].as_i64().unwrap();
+    let drone = moved(pidgin("mavlink", "v2-climbing"), 0.0, 10.0);
+    let drone = later(drone.clone(), (received(&boat) + 600 - received(&drone)).try_into().unwrap());
+    let (tracks, now_ms) = tracks(&[boat, drone]);
+    let v = tracks.view(&Settings::default(), now_ms, &[]);
+    assert_eq!((v.radius_km, v.tracks.len()), (1.0, 2), "the boat is still listed");
+    let center = v.center.unwrap();
+    assert!((center.lon_deg - 10.0).abs() < 0.01, "{center:?}");
+    // Once nothing is heard, the map holds them all.
+    let v = tracks.view(&Settings::default(), now_ms + 600_000, &[]);
+    assert!(v.radius_km > 500.0, "{}", v.radius_km);
+}
+
+#[test]
 fn range_and_bearing_match_values_worked_by_hand() {
     // One degree of a great circle on the mean sphere is 2 pi 6371.0088 / 360 = 111.195 km.
     let degree = 111.195;

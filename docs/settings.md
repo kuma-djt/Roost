@@ -17,7 +17,7 @@ One file is the whole of what a person chose. The questions write it, it can be 
 | `roost` | `1` | The version of this format |
 | `show` | `"all"`, or a list of Pidgin `source.system` names | Which feeds to draw |
 | `center` | `"middle"`, a position, or `{"follow": "<entity_id>"}` | The middle of the map, which range and bearing are measured from: the middle of the tracks (moved in steps, so the map holds still under them), this node, or one track. Range, bearing and rings are shown only for the last two |
-| `range_km` | `"fit"`, or 1 to 500 | How far out to show. `"fit"` goes up in round steps |
+| `range_km` | `"fit"`, or 1 to 500 | How far out to show. `"fit"` goes up in round steps and holds every track that has not faded, or all of them once nothing is heard |
 | `fade_after_s` | 10 to 3600, whole | How long after its last position a track fades, and how long a detection stays |
 
 ## Rules

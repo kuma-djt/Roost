@@ -319,11 +319,16 @@ impl Tracks {
             })
             .collect();
         let sensed_km = |from: Point| sensed.iter().map(move |&(at, km)| range_bearing(from, at).0 + km);
+        // The tracks the map is fitted to: those still heard. Once nothing is, where they all were.
+        let mut fitted: Vec<Point> =
+            shown.iter().filter(|(_, t, f)| !quiet(&t.feed, f.at_ms)).map(|(_, _, f)| f.at).collect();
+        if fitted.is_empty() && sensed.is_empty() {
+            fitted = shown.iter().map(|(_, _, f)| f.at).collect();
+        }
         let center = match &settings.center {
             Center::At { lat_deg, lon_deg } => Some(Point { lat_deg: *lat_deg, lon_deg: *lon_deg }),
             Center::Follow(id) => self.by_id.get(id).and_then(|t| t.fix.as_ref()).map(|f| f.at),
             Center::Middle => {
-                let fresh = shown.iter().filter(|(_, t, f)| !quiet(&t.feed, f.at_ms)).map(|(_, _, f)| f.at);
                 // A sensor stands for all it sensed, so a busy one neither drags the map nor shakes it.
                 let sensing = sensors.iter().flat_map(|(_, s, detections)| {
                     let located = detections.iter().filter(|_| s.at.is_none()).filter_map(|d| match d.place {
@@ -332,8 +337,8 @@ impl Tracks {
                     });
                     s.at.into_iter().chain(located)
                 });
-                middle(fresh.chain(sensing)).or_else(|| middle(shown.iter().map(|(_, _, f)| f.at))).map(|exact| {
-                    let tracks_km = shown.iter().map(|(_, _, f)| range_bearing(exact, f.at).0);
+                middle(fitted.iter().copied().chain(sensing)).map(|exact| {
+                    let tracks_km = fitted.iter().map(|&at| range_bearing(exact, at).0);
                     steady(exact, reach_km(&settings.range, tracks_km.chain(sensed_km(exact))))
                 })
             }
@@ -363,7 +368,8 @@ impl Tracks {
             .collect();
         tracks.sort_by(|a, b| a.range_km.unwrap_or(0.0).total_cmp(&b.range_km.unwrap_or(0.0)));
         let sensed_km = center.into_iter().flat_map(sensed_km).fold(0.0, f64::max);
-        let radius_km = reach_km(&settings.range, tracks.iter().filter_map(|t| t.range_km).chain([sensed_km]));
+        let fitted_km = center.into_iter().flat_map(|c| fitted.iter().map(move |&at| range_bearing(c, at).0));
+        let radius_km = reach_km(&settings.range, fitted_km.chain([sensed_km]));
         let sensors = sensors
             .into_iter()
             .map(|(id, s, detections)| ShownSensor {
