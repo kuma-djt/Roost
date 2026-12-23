@@ -39,6 +39,9 @@ PROBE = "~ffffff"
 SETTINGS = {"roost": 1, "show": "all", "center": {"lat_deg": demo.NODE[0], "lon_deg": demo.NODE[1]},
             "range_km": 100, "fade_after_s": 120}
 SAMPLES = 20
+# The owner's, 2026-12-23: on a Raspberry Pi 5 with 100 tracks. Judge them by the slower number.
+TARGETS = {"MESSAGE TO SCREEN": "250 ms", "page opened to first view": "1000 ms",
+           "tap an answer, preview redrawn": "100 ms", "tap Show my view, saved and drawn": "100 ms"}
 running = []
 
 
@@ -346,10 +349,10 @@ def main():
             (folder / "context.json").write_text(json.dumps({"received_at": {"s": 0, "ns": 0}, "marking": marking}))
             os.mkfifo(folder / "feed")
             rows.append(measure(args, folder, count))
-    print(f"| Step | {' | '.join(f'{n} tracks' for n in counts)} |")
-    print("|---" * (len(counts) + 1) + "|")
+    print(f"| Step | {' | '.join(f'{n} tracks' for n in counts)} | Target, Pi 5, 100 tracks |")
+    print("|---" * (len(counts) + 2) + "|")
     for step in rows[0]:
-        print(f"| {step} | {' | '.join(r[step] for r in rows)} |")
+        print(f"| {step} | {' | '.join(r[step] for r in rows)} | {TARGETS.get(step, '')} |")
 
 
 try:
