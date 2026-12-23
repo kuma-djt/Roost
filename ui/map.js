@@ -7,7 +7,7 @@ import { openMap } from "./pmtiles.js";
 const EARTH_KM = 6371.0088; // the same as src/tracks.rs
 const RAD = Math.PI / 180;
 const EDGE = 85.05; // where map tiles end, north and south
-const KEEP = 200; // tiles
+const KEEP = 200; // tiles held of each file; one view needs at most a quarter of them
 const DRAWN = new Set(["earth", "landuse", "water", "roads", "places"]); // the layers that are used
 const GREEN = new Set(["forest", "wood", "nature_reserve", "park", "scrub", "wetland", "national_park"]);
 const BUILT = new Set(["residential", "commercial", "industrial", "aerodrome", "airfield", "military"]);
@@ -20,7 +20,7 @@ async function piece(path) {
 }
 
 /** A map file and the tiles of it already asked for. */
-class Source {
+export class Source {
   constructor(opening) {
     this.file = null;
     this.problem = null;
@@ -44,12 +44,18 @@ class Source {
         this.tiles.set(key, null);
         this.waiting++;
         this.file.tile(z, across, y, DRAWN)
-          .then((layers) => this.tiles.set(key, layers))
+          .then((layers) => this.tiles.has(key) && this.tiles.set(key, layers))
           .catch(() => {}) // a hole in the file: the outline shows through it
           .finally(() => this.arrived());
       }
       const layers = this.tiles.get(key);
+      this.tiles.delete(key);
+      this.tiles.set(key, layers); // last in line to be let go
       if (layers) here.push({ z, x, y, layers });
+    }
+    for (const key of this.tiles.keys()) {
+      if (this.tiles.size <= KEEP) break;
+      this.tiles.delete(key);
     }
     return here;
   }

@@ -43,3 +43,4 @@ When a review misses something, add a row and close it with a check. Prefer a te
 | Date | Miss | Now held by |
 |---|---|---|
 | 2026-12-23 | Show my view saved the old map middle while a half-typed node position was on screen (found by Codex, PR 2) | Not held yet: the fix was checked by hand in a browser, and nothing in CI drives the page |
+| 2026-12-23 | Every map tile ever shown stayed in memory (found by Codex, PR 4) | `tests/map.test.mjs`: "a map that keeps moving holds a bounded number of tiles" |

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { projection, tilesFor } from "../ui/map.js";
+import { projection, Source, tilesFor } from "../ui/map.js";
 import { openMap, tileId } from "../ui/pmtiles.js";
 
 const file = (path) => {
@@ -94,4 +94,17 @@ test("a file that is not a street map is refused with a reason", async () => {
   await assert.rejects(not(pictures), /pictures/);
   const all = new Uint8Array(readFileSync(new URL("maps/test_fixture_1.pmtiles", import.meta.url)));
   await assert.rejects(not(all.subarray(0, all.length - 1)), /not all here/);
+});
+
+test("a map that keeps moving holds a bounded number of tiles, and the ones in view", async () => {
+  const source = new Source(Promise.resolve({ tile: async (z, x) => ({ x }) }));
+  const settle = () => new Promise((done) => setTimeout(done));
+  await settle();
+  const view = (from) => [0, 1, 2].map((i) => ({ z: 12, x: from + i, across: from + i, y: 0 }));
+  for (let from = 0; from < 1000; from++) {
+    source.take([...view(from), { z: 12, x: 5000, across: 5000, y: 0 }]); // one tile stays in view throughout
+    await settle();
+  }
+  assert.ok(source.tiles.size <= 200, `${source.tiles.size}`);
+  assert.deepEqual(source.take([...view(999), { z: 12, x: 5000, across: 5000, y: 0 }]).map((t) => t.x), [999, 1000, 1001, 5000]);
 });
