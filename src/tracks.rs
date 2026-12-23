@@ -16,6 +16,9 @@ const EARTH_KM: f64 = 6371.0088;
 /// new ID, so without a limit an hour of them would swamp a small computer.
 const KEPT: usize = 500;
 
+/// A track with no position for longer than this leaves the map and the list, and is only counted.
+const GONE_MS: u64 = 60 * 60 * 1000;
+
 /// A value as the screen must tell it: Pidgin's three states, and "sent, but held back from this node".
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -195,7 +198,7 @@ pub struct ShownSensor {
 #[derive(Debug, Serialize)]
 pub struct Feed {
     pub feed: String,
-    /// Tracks with a position.
+    /// Tracks with a position, but for those gone.
     pub tracks: usize,
     pub sensors: usize,
     pub hearing: bool,
@@ -214,6 +217,8 @@ pub struct View {
     /// Every feed heard, and every feed the settings ask for.
     pub feeds: Vec<Feed>,
     pub no_position: usize,
+    /// Tracks left out because their last position is over an hour old.
+    pub gone: usize,
     pub not_tracks: usize,
     pub rejected: Vec<Rejected>,
 }
@@ -292,12 +297,14 @@ impl Tracks {
             Show::All => true,
             Show::Feeds(feeds) => feeds.contains(feed),
         };
-        let shown: Vec<(&String, &Track, &Fix)> = self
+        // The track the map follows stays, or the map would be around something it does not show.
+        let followed = |id: &String| matches!(&settings.center, Center::Follow(f) if f == id);
+        let (gone, kept): (Vec<_>, Vec<_>) = self
             .by_id
             .iter()
-            .filter(|(_, t)| asked(&t.feed))
             .filter_map(|(id, t)| Some((id, t, t.fix.as_ref()?)))
-            .collect();
+            .partition(|(id, _, f)| now_ms.saturating_sub(f.at_ms) > GONE_MS && !followed(id));
+        let shown: Vec<(&String, &Track, &Fix)> = kept.iter().filter(|(_, t, _)| asked(&t.feed)).copied().collect();
         let sensors: Vec<(&String, &Sensor, Vec<&Detected>)> = self
             .sensors
             .iter()
@@ -391,7 +398,7 @@ impl Tracks {
             .into_iter()
             .map(|feed| Feed {
                 feed: feed.clone(),
-                tracks: self.by_id.values().filter(|t| t.feed == *feed && t.fix.is_some()).count(),
+                tracks: kept.iter().filter(|(_, t, _)| t.feed == *feed).count(),
                 sensors: self.sensors.values().filter(|s| s.feed == *feed).count(),
                 hearing: self.feed_heard_ms.get(feed).is_some_and(|&at| !quiet(feed, at)),
             })
@@ -404,6 +411,7 @@ impl Tracks {
             sensors,
             feeds,
             no_position: self.by_id.values().filter(|t| asked(&t.feed) && t.fix.is_none()).count(),
+            gone: gone.iter().filter(|(_, t, _)| asked(&t.feed)).count(),
             not_tracks: self.not_tracks.len(),
             rejected: self.rejected.values().cloned().collect(),
         }
