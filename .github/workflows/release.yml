@@ -1,0 +1,96 @@
+name: Release
+
+# Builds and tries the downloads on every pull request, so a release ships what was already checked.
+# Pushing a version tag (v0.1.0) also opens a draft GitHub release holding them. Nothing is public
+# until the owner publishes the draft: docs/releasing.md.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    name: download (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # A Raspberry Pi 3, 4, 5 or Zero 2 W on a 64-bit OS. This machine is a server, not a Pi.
+          - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: One program that needs nothing installed
+        run: file target/${{ matrix.target }}/release/roost | tee /dev/stderr | grep -qE 'static-pie linked|statically linked'
+      - run: ci/package.sh ${{ matrix.target }} ${{ matrix.name }} dist
+      - name: Unpacked somewhere else, the README's demo shows all ten movers
+        run: |
+          mkdir "$RUNNER_TEMP/try" && tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/try"
+          cd "$RUNNER_TEMP"/try/roost-*
+          ./roost --registry examples/registry.fictional.json examples/demo.jsonl &
+          curl -sS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:7878/api/view > view.json
+          kill $!
+          jq -e '.view.tracks | length == 10' view.json
+      # The check stands in for the world's map with the outline, which the download leaves out. The ARM machine has no Chrome.
+      - name: Its page makes a street map file, as docs/maps.md says
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          cp ui/outline.pmtiles "$RUNNER_TEMP"/try/roost-*/ui/
+          cd "$RUNNER_TEMP"/try/roost-* && python3 "$GITHUB_WORKSPACE/ci/get_map_check.py"
+      - name: Build Pidgin at the commit Cargo.lock pins
+        run: |
+          rev=$(grep -oPm1 'pidgin\?rev=\K[0-9a-f]+' Cargo.lock)
+          cargo install --locked --git https://github.com/kuma-djt/pidgin --rev "$rev" --root "$RUNNER_TEMP/pidgin" --bin pidgin-adapt pidgin-adapters
+      - name: The download shows live feeds from the real Pidgin
+        run: python3 ci/live_check.py "$RUNNER_TEMP"/try/roost-*/roost "$RUNNER_TEMP/pidgin/bin/pidgin-adapt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roost-${{ matrix.name }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  notes:
+    # The release's text is the changelog's section for the version, checked here before there is a tag.
+    name: the changelog has this version's notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: ci/release_notes.sh > notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+
+  draft:
+    name: draft release
+    if: github.ref_type == 'tag'
+    needs: [download, notes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag names the version in Cargo.toml
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum -- *.tar.gz | tee SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --prerelease --verify-tag \
+            --title "Roost $GITHUB_REF_NAME (alpha)" --notes-file notes.md -- *.tar.gz SHA256SUMS

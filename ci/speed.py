@@ -31,7 +31,7 @@ import tempfile
 import time
 import urllib.request
 
-sys.path.insert(0, "examples")
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "examples"))
 import record_demo as demo
 
 PORT, UDP = 7880, 17911
