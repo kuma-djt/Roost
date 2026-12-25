@@ -12,14 +12,22 @@ Roost is early and not fit for operational use.
 
 ## 1. Set up the Pi
 
-Skip this if the Pi already starts to a desktop.
+Skip this if the Pi already starts to a desktop. If it came as a kit, put it together first, with its fan or heatsink.
 
-1. On another computer, install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) and put the card in.
+**If the card came with Raspberry Pi OS on it**, as some kits' cards do, there is nothing to write. Go to "Start it".
+
+**If the card is blank**, on another computer:
+
+1. Install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) and put the card in. Some kits include a USB card reader for this.
 2. Choose your Pi, then **Raspberry Pi OS (64-bit)**, then the card.
 3. Under Customisation, set a username, a password and your Wi-Fi.
 4. Press **Write**. This erases the card.
-5. Put the card in the Pi, plug in the screen, keyboard and mouse, then the power. The first start takes a few minutes.
-6. **While you still have internet, open the web browser once.** New versions of Raspberry Pi OS come without one, and offer you Chromium or Firefox to download. Either works.
+
+**Start it:**
+
+1. Put the card in the Pi. Plug in the screen, keyboard and mouse, then the power. On a Pi with two screen sockets, use the one marked `HDMI0`. The first start takes a few minutes.
+2. If it asks for your country, a username and password, and Wi-Fi, answer. If it offers a browser, pick either. If it offers to update the software, that can take half an hour, and Roost does not need it.
+3. **While you still have internet, open the web browser once.** New versions of Raspberry Pi OS come without one, and offer you Chromium or Firefox to download. Either works.
 
 ## 2. Get Roost
 
@@ -29,7 +37,7 @@ Open the Terminal on the Pi and type:
 uname -m
 ```
 
-It must say `aarch64`. If it says anything else, go back to step 1 and choose the 64-bit system.
+It must say `aarch64`. If it says anything else, go back to step 1 and write the card with the 64-bit system.
 
 Then paste these three lines (Ctrl+Shift+V in the Terminal):
 
@@ -97,7 +105,7 @@ The demo lasts three minutes. After that the tracks grow old and fade, as real o
 
 ## Use another computer's screen
 
-Roost answers only the Pi it runs on. To see it from a Windows, Mac or Linux computer on the same network, turn on SSH when you set up the card (in Imager, under Customisation, with the hostname). Then type this on that computer, in PowerShell or a terminal, with your own username and hostname:
+Roost answers only the Pi it runs on. To see it from a Windows, Mac or Linux computer on the same network, write the card with Imager as in step 1, and under Customisation also set a hostname and turn on SSH. Do this even if the card came with a system on it, because that one waits for a screen. Put the card in the Pi, plug in the power, and give it a few minutes. Then type this on that computer, in PowerShell or a terminal, with your own username and hostname:
 
 ```sh
 ssh -L 7878:127.0.0.1:7878 <username>@<hostname>.local
