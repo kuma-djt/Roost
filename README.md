@@ -2,7 +2,7 @@
 
 Roost shows one person at one node a live map and track list from what [Pidgin](https://github.com/kuma-djt/pidgin) hears, and lets them change it by finishing a sentence, with no internet and nobody sitting beside them. It only displays: it sends nothing to any feed.
 
-![The map and the list, side by side](docs/look/view.png)
+![Changing two words of the sentence to boats within 10 km, then opening the map and list, by day and by night](docs/look/demo.gif)
 
 The demo's made-up tracks, moved to Honolulu, over a street map file (© OpenStreetMap).
 
