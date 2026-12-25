@@ -12,6 +12,8 @@ Early, and not fit for operational use. It reads live feeds from Pidgin on the s
 
 ## Try it
 
+New to the Raspberry Pi? [docs/start.md](docs/start.md) goes from a blank card to a view you changed yourself.
+
 On a Raspberry Pi (3, 4, 5 or Zero 2 W) where `uname -m` says `aarch64`:
 
 ```sh
