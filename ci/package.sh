@@ -12,7 +12,7 @@ rm -rf "$dir"
 mkdir -p "$dir/docs/look" "$dir/examples" "$dir/maps" "$dir/ui" "$dir/licenses"
 cp "target/$target/release/roost" README.md CHANGELOG.md LICENSE "$dir/"
 cp docs/maps.md docs/settings.md "$dir/docs/"
-cp docs/look/view.png docs/look/get-a-map.png "$dir/docs/look/"
+cp docs/look/demo.gif docs/look/get-a-map.png "$dir/docs/look/"
 cp examples/demo.jsonl examples/registry.fictional.json examples/context.fictional.json "$dir/examples/"
 # The page that makes street map files, and the parts of Roost's own page it is built from.
 cp -r get-map "$dir/"
