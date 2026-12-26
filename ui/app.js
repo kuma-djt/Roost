@@ -251,11 +251,16 @@ const questions = {
         choice("here", "This node", "You type where it is", Boolean(here), () => {
           typed = { lat: String(center.lat_deg ?? ""), lon: String(center.lon_deg ?? "") };
           draw();
-          document.querySelector("[data-key=lat]").focus();
+          document.querySelector("[data-key=lat]").focus({ preventScroll: true });
+          showTyped();
         }),
       ];
       if (tracks.length) {
-        parts.push(choice("follow", "One of the tracks", "The map follows it", Boolean(center.follow) && !typed, () => ((typed = null), set({ center: { follow: tracks[0].id } }))));
+        parts.push(choice("follow", "One of the tracks", "The map follows it", Boolean(center.follow) && !typed, () => {
+          typed = null;
+          set({ center: { follow: tracks[0].id } });
+          showTyped();
+        }));
       }
       if (here) parts.push(typeNode());
       else if (center.follow) parts.push(pickTrack(tracks));
@@ -270,6 +275,9 @@ const questions = {
       ),
   },
 };
+
+/** Bring what a choice opened out from behind the bar at the bottom. */
+const showTyped = () => document.querySelector(".typed").scrollIntoView({ block: "nearest" });
 
 /** The position being typed, or null while it is not one. */
 function typedPosition() {
