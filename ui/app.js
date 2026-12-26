@@ -36,6 +36,7 @@ let typed = null; // a node position being typed: { lat, lon } as text
 let picked = null; // the track or sensor picked on the map or in the list
 let asked = 0; // counts requests, so a slow answer never overwrites a newer one
 let waiting = null; // stops the request still unanswered, when a newer one replaces it
+let pressed = 0; // while a button is held down: when to stop waiting for it to come up
 let problem = ""; // why what a person last asked for was refused, shown until they ask for something else
 
 // ---- Talking to Roost
@@ -596,6 +597,8 @@ function showWhy() {
 }
 
 function draw() {
+  // Drawing makes new buttons, and a press that began on an old one would be lost.
+  if (performance.now() < pressed) return;
   $("ask").hidden = !draft;
   $("look").hidden = Boolean(draft);
   if (draft) drawAsk();
@@ -635,4 +638,7 @@ function night(on) {
 $("night").addEventListener("click", () => night(!isNight()));
 night(matchMedia("(prefers-color-scheme: dark)").matches);
 addEventListener("resize", redraw);
+// Not for longer than a press takes: one that ends outside the window must not freeze the map.
+addEventListener("pointerdown", () => (pressed = performance.now() + 1000), true);
+for (const over of ["pointerup", "pointercancel"]) addEventListener(over, () => (pressed = 0), true);
 follow();
