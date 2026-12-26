@@ -224,7 +224,7 @@ const questions = {
     text: "How far out do you want to see?",
     choices() {
       // Round distances, up to the first that holds everything heard.
-      const { tracks, sensed_km } = answer.view;
+      const { tracks, sensed_km, center } = answer.view;
       const far = tracks.map((t) => t.range_km ?? 0);
       const farthest = Math.max(sensed_km, ...far);
       const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500];
@@ -232,8 +232,10 @@ const questions = {
       const end = last < 0 ? steps.length : Math.max(last + 1, 3);
       const offer = new Set(steps.slice(end - 3, end));
       if (draft.range_km !== "fit") offer.add(draft.range_km);
+      // With no middle there is nothing to measure from, so how many are within reach is not known.
+      const within = (r) => (tracks.length && !center ? STATES.unknown : count(far.filter((d) => d <= r).length, "track"));
       return [
-        ...[...offer].sort((a, b) => a - b).map((r) => choice(`km${r}`, `${r} km`, count(far.filter((d) => d <= r).length, "track"), draft.range_km === r, () => set({ range_km: r }))),
+        ...[...offer].sort((a, b) => a - b).map((r) => choice(`km${r}`, `${r} km`, within(r), draft.range_km === r, () => set({ range_km: r }))),
         choice("fit", "Any distance", "Fits them all", draft.range_km === "fit", () => set({ range_km: "fit" })),
       ];
     },
@@ -514,7 +516,7 @@ function fillRow({ line, button, icon, name, cells }, t) {
   if (icon.classList.contains("quiet") !== t.quiet) icon.classList.toggle("quiet", t.quiet);
   put(name, nameOf(t), "");
   put(cells[0], t.range_km === null ? "–" : km(t.range_km), "from-here");
-  put(cells[1], t.bearing_deg === null ? "–" : degrees(t.bearing_deg), "from-here");
+  put(cells[1], t.bearing_deg === null || t.id === answer.settings.center.follow ? "–" : degrees(t.bearing_deg), "from-here");
   put(cells[2], height, typeof t.height === "string" ? "height soft" : "height");
   put(cells[3], age(t.age_s), t.quiet ? "soft" : "");
 }
