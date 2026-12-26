@@ -1,6 +1,7 @@
 """Looks at Roost's page in a real Chromium the size of the Raspberry Pi's touch screen, and checks
-that it never shows old data as live: when Roost freezes, when a track fades, and when there is no
-street map. Run from the repo root:
+that it never shows old data as live (when Roost freezes, when a track fades, when there is no street
+map), that a press lands while a feed is busy, and that nothing a person needs is cut off or guessed.
+Run from the repo root:
 
   python3 ci/page_check.py path/to/roost [path/to/chromium]
 """
@@ -32,7 +33,16 @@ const covered = () => {
     .filter(([, x, y]) => x > map.left && x < map.right && y > map.top && y < map.bottom)
     .filter(([, x, y]) => !document.elementFromPoint(x, y)?.closest('.track')).length;
 };
+const at = (css) => middle(document.querySelector(css));
+// Whether all of it can be seen: what is on top at its corners is it, or in it.
+const whole = (css) => {
+  const node = document.querySelector(css);
+  const { left, right, top, bottom } = node.getBoundingClientRect();
+  return [[left, top], [right, top], [left, bottom], [right, bottom]].every(([x, y]) =>
+    node.contains(document.elementFromPoint(x + (x === left ? 6 : -6), y + (y === top ? 6 : -6))));
+};
 const live = () => tracks().filter((t) => !t.classList.contains('quiet')).length;
+const pause = () => new Promise((done) => setTimeout(done, 300));
 const until = async (ready) => { while (!ready()) await new Promise((done) => setTimeout(done, 50)); };
 """
 
@@ -60,8 +70,9 @@ def main():
         (folder / "roost.json").write_text(json.dumps(
             {"roost": 1, "show": "all", "center": "middle", "range_km": "fit", "fade_after_s": 120}))
         step("opening the page")
-        roost = start([pathlib.Path(sys.argv[1]).resolve(), "--registry", demo.REGISTRY, "--settings", folder / "roost.json",
-                       "--maps", folder / "none", "--port", PORT, "--live", folder / "feed"], stdout=subprocess.PIPE)
+        program_and_feed = [pathlib.Path(sys.argv[1]).resolve(), "--registry", demo.REGISTRY, "--settings", folder / "roost.json",
+                            "--maps", folder / "none", "--port", PORT, "--live", folder / "feed"]
+        roost = start(program_and_feed, stdout=subprocess.PIPE)
         roost.stdout.readline()  # it says where to look once it is listening
         browser = Browser(program, folder, window=False, slow=1)
 
@@ -71,6 +82,15 @@ def main():
             if got != expected:
                 sys.exit(f"FAILED: {what}.\n  expected {expected!r}\n  got      {got!r}")
             print(f"ok: {what}")
+
+        def press(css, pipe):
+            """Hold the mouse down on it as long as a person does, while the feed goes on."""
+            x, y = browser.run(f"at({json.dumps(css)})")
+            for kind in ("mousePressed", "mouseReleased"):
+                browser.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
+                for _ in range(3 if kind == "mousePressed" else 0):
+                    pipe.write(feed())
+                    time.sleep(0.15)
 
         with open(folder / "feed", "wb", buffering=0) as pipe:
             pipe.write(feed())
@@ -93,8 +113,42 @@ def main():
             roost.send_signal(signal.SIGCONT)
             check("when Roost answers again the tracks are live again",
                   "await until(() => !shown('trouble')); return [live(), text('hearing')]", [4, "Hearing 1 feed"])
-        end(browser.process)
+            press("#map .track .sym", pipe)
+            check("a press on a track lands while its feed is busy",
+                  "await until(() => document.querySelector('tr.picked')); return true", True)
+            pipe.write(b"not a report\n" * 3 + b"".join(
+                json.dumps({"adapter": f"feed {n}", "outcomes": [{"outcome": "rejected"}]}).encode() + b"\n" for n in range(9)))
+            check("the reasons for what was rejected open at the top, with their title and Close in view",
+                  "await until(() => text('note').includes('12 messages rejected'));"
+                  "document.querySelector('#note button').click(); await pause();"
+                  "const seen = [whole('#why-title'), whole('#why button')];"
+                  "document.querySelector('#why button').click(); return seen", [True, True])
+            press("#change", pipe)
+            press(".blank[data-key=center]", pipe)
+            check("a press on the sentence lands while the feed is busy", "return text('question-text')", "Where is the middle of your map?")
+            press("[data-key=here]", pipe)
+            check("choosing to type a position shows both boxes and how to fill them in",
+                  "await pause(); return [whole('[data-key=lat]'), whole('[data-key=lon]'), whole('#typed-help')]", [True, True, True])
+            press("[data-key=follow]", pipe)
+            check("choosing to follow a track shows which one", "await pause(); return whole('[data-key=track]')", True)
+            press("#show-view", pipe)
+            check("the track in the middle of the map has no bearing from itself",
+                  "await until(() => shown('look')); const cells = [...document.querySelectorAll('#rows tr')].map((r) => r.children[2].textContent);"
+                  "return [cells[0], cells.slice(1).every((c) => c.endsWith('°'))]", ["–", True])
         end(roost)
 
+        step("following a track that is not heard")
+        (folder / "roost.json").write_text(json.dumps(
+            {"roost": 1, "show": "all", "center": {"follow": "ais:000000000"}, "range_km": "fit", "fade_after_s": 120}))
+        roost = start(program_and_feed, stdout=subprocess.PIPE)
+        roost.stdout.readline()
+        with open(folder / "feed", "wb", buffering=0) as pipe:
+            pipe.write(feed())
+            check("with nothing in the middle of the map, how many tracks are within a distance is not made up",
+                  "await until(() => !shown('trouble') && text('map').includes('has no middle'));"
+                  "document.getElementById('change').click(); document.querySelector('.blank[data-key=range]').click();"
+                  "return [...document.querySelectorAll('[data-key^=km] span')].map((s) => s.textContent)", ["not known"] * 3)
+        end(browser.process)
+        end(roost)
 
 tidily(main)

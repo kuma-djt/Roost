@@ -36,6 +36,7 @@ let typed = null; // a node position being typed: { lat, lon } as text
 let picked = null; // the track or sensor picked on the map or in the list
 let asked = 0; // counts requests, so a slow answer never overwrites a newer one
 let waiting = null; // stops the request still unanswered, when a newer one replaces it
+let pressed = 0; // while a button is held down: when to stop waiting for it to come up
 let problem = ""; // why what a person last asked for was refused, shown until they ask for something else
 
 // ---- Talking to Roost
@@ -115,6 +116,7 @@ async function follow() {
 }
 
 function trouble(text) {
+  if ($("trouble").textContent === text) return; // a screen reader reads it out each time it is set
   $("trouble").textContent = text;
   $("trouble").hidden = !text;
 }
@@ -223,7 +225,7 @@ const questions = {
     text: "How far out do you want to see?",
     choices() {
       // Round distances, up to the first that holds everything heard.
-      const { tracks, sensed_km } = answer.view;
+      const { tracks, sensed_km, center } = answer.view;
       const far = tracks.map((t) => t.range_km ?? 0);
       const farthest = Math.max(sensed_km, ...far);
       const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500];
@@ -231,8 +233,10 @@ const questions = {
       const end = last < 0 ? steps.length : Math.max(last + 1, 3);
       const offer = new Set(steps.slice(end - 3, end));
       if (draft.range_km !== "fit") offer.add(draft.range_km);
+      // With no middle there is nothing to measure from, so how many are within reach is not known.
+      const within = (r) => (tracks.length && !center ? STATES.unknown : count(far.filter((d) => d <= r).length, "track"));
       return [
-        ...[...offer].sort((a, b) => a - b).map((r) => choice(`km${r}`, `${r} km`, count(far.filter((d) => d <= r).length, "track"), draft.range_km === r, () => set({ range_km: r }))),
+        ...[...offer].sort((a, b) => a - b).map((r) => choice(`km${r}`, `${r} km`, within(r), draft.range_km === r, () => set({ range_km: r }))),
         choice("fit", "Any distance", "Fits them all", draft.range_km === "fit", () => set({ range_km: "fit" })),
       ];
     },
@@ -248,11 +252,16 @@ const questions = {
         choice("here", "This node", "You type where it is", Boolean(here), () => {
           typed = { lat: String(center.lat_deg ?? ""), lon: String(center.lon_deg ?? "") };
           draw();
-          document.querySelector("[data-key=lat]").focus();
+          document.querySelector("[data-key=lat]").focus({ preventScroll: true });
+          showTyped();
         }),
       ];
       if (tracks.length) {
-        parts.push(choice("follow", "One of the tracks", "The map follows it", Boolean(center.follow) && !typed, () => ((typed = null), set({ center: { follow: tracks[0].id } }))));
+        parts.push(choice("follow", "One of the tracks", "The map follows it", Boolean(center.follow) && !typed, () => {
+          typed = null;
+          set({ center: { follow: tracks[0].id } });
+          showTyped();
+        }));
       }
       if (here) parts.push(typeNode());
       else if (center.follow) parts.push(pickTrack(tracks));
@@ -268,6 +277,9 @@ const questions = {
   },
 };
 
+/** Bring what a choice opened out from behind the bar at the bottom. */
+const showTyped = () => document.querySelector(".typed").scrollIntoView({ block: "nearest" });
+
 /** The position being typed, or null while it is not one. */
 function typedPosition() {
   const [lat_deg, lon_deg] = [typed.lat, typed.lon].map((v) => (v.trim() ? Number(v) : NaN));
@@ -278,7 +290,7 @@ function typeNode() {
   typed ??= { lat: String(draft.center.lat_deg), lon: String(draft.center.lon_deg) };
   const box = (key, label, example) =>
     el("label", {}, label, el("input", {
-      "data-key": key, value: typed[key], placeholder: example, inputmode: "text", autocomplete: "off",
+      "data-key": key, value: typed[key], placeholder: example, inputmode: "text", autocomplete: "off", "aria-describedby": "typed-help",
       oninput: (e) => {
         typed[key] = e.target.value;
         const center = typedPosition();
@@ -304,7 +316,7 @@ function drawAsk() {
   // Someone typing or choosing from a list is not interrupted by the next answer.
   if (!["INPUT", "SELECT"].includes(document.activeElement.tagName) || $("question").dataset.open !== open) {
     $("question").dataset.open = open;
-    $("question-text").textContent = questions[open].text;
+    if ($("question-text").textContent !== questions[open].text) $("question-text").textContent = questions[open].text;
     replace($("choices"), ...questions[open].choices());
   }
   $("next").hidden = open === QUESTIONS.at(-1);
@@ -513,7 +525,7 @@ function fillRow({ line, button, icon, name, cells }, t) {
   if (icon.classList.contains("quiet") !== t.quiet) icon.classList.toggle("quiet", t.quiet);
   put(name, nameOf(t), "");
   put(cells[0], t.range_km === null ? "–" : km(t.range_km), "from-here");
-  put(cells[1], t.bearing_deg === null ? "–" : degrees(t.bearing_deg), "from-here");
+  put(cells[1], t.bearing_deg === null || t.id === answer.settings.center.follow ? "–" : degrees(t.bearing_deg), "from-here");
   put(cells[2], height, typeof t.height === "string" ? "height soft" : "height");
   put(cells[3], age(t.age_s), t.quiet ? "soft" : "");
 }
@@ -596,6 +608,8 @@ function showWhy() {
 }
 
 function draw() {
+  // Drawing makes new buttons, and a press that began on an old one would be lost.
+  if (performance.now() < pressed) return;
   $("ask").hidden = !draft;
   $("look").hidden = Boolean(draft);
   if (draft) drawAsk();
@@ -620,11 +634,13 @@ $("show-view").addEventListener("click", async () => {
   if (await ask("PUT", "/api/settings", draft)) {
     draft = null;
     draw();
+    $("change").focus(); // the button that was pressed has gone, and the keyboard's place with it
   }
 });
 $("change").addEventListener("click", () => {
   startAsking();
   draw();
+  document.querySelector(".blank").focus();
 });
 const isNight = () => document.documentElement.classList.contains("night");
 function night(on) {
@@ -635,4 +651,7 @@ function night(on) {
 $("night").addEventListener("click", () => night(!isNight()));
 night(matchMedia("(prefers-color-scheme: dark)").matches);
 addEventListener("resize", redraw);
+// Not for longer than a press takes: one that ends outside the window must not freeze the map.
+addEventListener("pointerdown", () => (pressed = performance.now() + 1000), true);
+for (const over of ["pointerup", "pointercancel"]) addEventListener(over, () => (pressed = 0), true);
 follow();

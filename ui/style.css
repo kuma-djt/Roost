@@ -5,11 +5,13 @@
 @font-face { font-family: Atkinson; font-weight: 800; src: url(atkinson-800.woff2); }
 
 :root {
+  color-scheme: light;
   --paper: #e4ebe6; --panel: #f7f9f7; --ink: #12201a; --muted: #4a5951; --line: #b4c1b9;
   --mark: #a0125a; --on-mark: #ffffff; --tint: #f6e3ec;
   --water: #cdd8d2; --land: #eff3ef; --built: #e4e9e4; --green: #dde6dc; --road: #a9b6ae; --coast: #8fa097;
 }
 :root.night {
+  color-scheme: dark;
   --paper: #16221d; --panel: #1d2b25; --ink: #dde7e0; --muted: #a0b2a8; --line: #3d4f46;
   --mark: #f294c0; --on-mark: #2a0a1a; --tint: #3a2430;
   --water: #0d1512; --land: #1f2d27; --built: #26352e; --green: #1a2822; --road: #4a5e54; --coast: #5a6f64;
@@ -29,6 +31,7 @@ h1, h2 { margin: 0; }
 .wordmark { font-size: 24px; font-weight: 800; }
 .main-button, .outline-button {
   min-height: 48px; padding: 0 22px; border: 2px solid var(--mark); border-radius: 6px; font-size: 18px; font-weight: 700;
+  white-space: nowrap;
 }
 .main-button { background: var(--mark); color: var(--on-mark); }
 .outline-button { background: transparent; color: var(--mark); }
@@ -93,7 +96,8 @@ table { width: 100%; border-collapse: separate; border-spacing: 0; }
 th, td { height: 43px; padding: 0 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); font-weight: 400; }
 thead th { position: sticky; top: -8px; font-size: 15px; font-weight: 700; color: var(--muted); background: var(--panel); border-bottom: 2px solid var(--ink); }
 th:first-child { text-align: left; }
-tbody th { padding: 0; width: 34%; max-width: 0; }
+/* The name gets all the room the numbers leave. */
+tbody th { padding: 0; width: 100%; max-width: 0; }
 .row-button {
   width: 100%; min-height: 43px; padding: 0 8px; border: 0; background: transparent; font-weight: 700;
   display: flex; align-items: center; gap: 8px; text-align: left;
@@ -128,6 +132,9 @@ tr.picked > * { background: var(--tint); }
 .map g.track { cursor: pointer; }
 
 dialog { max-width: 640px; padding: 28px; border: 1px solid var(--ink); border-radius: 8px; background: var(--panel); color: var(--ink); }
+/* Only the reasons scroll, so the title and Close are always in view. */
+dialog[open] { display: flex; flex-direction: column; }
+dialog ul { overflow-y: auto; }
 dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 dialog ul { margin: 16px 0 24px; padding: 0; list-style: none; }
 dialog li { padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
@@ -142,7 +149,6 @@ dialog li { padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap
   .list { padding: 8px 4px; }
   th, td { padding: 0 6px; }
   .row-button { gap: 4px; padding: 0 4px; font-size: 15px; }
-  tbody th { width: 40%; }
 }
 /* The Raspberry Pi's own touch screen is 800 by 480. */
 @media (max-height: 560px) {
@@ -154,6 +160,7 @@ dialog li { padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap
 }
 @media (max-width: 640px) {
   #ask { grid-template-columns: minmax(0, 1fr); }
+  .ask-side { scroll-padding-bottom: 116px; }
   #preview { display: none; }
   .both { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   .list { border-left: 0; border-top: 1px solid var(--line); }
