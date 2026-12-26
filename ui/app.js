@@ -319,7 +319,9 @@ function drawAsk() {
     if ($("question-text").textContent !== questions[open].text) $("question-text").textContent = questions[open].text;
     replace($("choices"), ...questions[open].choices());
   }
-  $("next").hidden = open === QUESTIONS.at(-1);
+  // It keeps its room when it goes, so a second tap on it does not land on Cancel.
+  $("next").style.visibility = open === QUESTIONS.at(-1) ? "hidden" : "";
+  $("cancel").hidden = !answer.answered; // the first time, there is no view to go back to
   drawMap($("preview"), false);
 }
 
@@ -622,6 +624,15 @@ $("next").addEventListener("click", () => {
   open = QUESTIONS[QUESTIONS.indexOf(open) + 1];
   draw();
 });
+/** Leave the questions for the view Roost answered with. */
+function showLook() {
+  draft = null;
+  draw();
+  $("change").focus(); // the button that was pressed has gone, and the keyboard's place with it
+}
+$("cancel").addEventListener("click", async () => {
+  if (await ask("GET", "/api/view")) showLook();
+});
 $("show-view").addEventListener("click", async () => {
   if (typed && !typedPosition()) {
     open = "center";
@@ -631,11 +642,7 @@ $("show-view").addEventListener("click", async () => {
     $("typed-help").scrollIntoView({ block: "nearest" });
     return;
   }
-  if (await ask("PUT", "/api/settings", draft)) {
-    draft = null;
-    draw();
-    $("change").focus(); // the button that was pressed has gone, and the keyboard's place with it
-  }
+  if (await ask("PUT", "/api/settings", draft)) showLook();
 });
 $("change").addEventListener("click", () => {
   startAsking();
