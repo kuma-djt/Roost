@@ -103,6 +103,8 @@ def main():
             check("a faded track far away is listed and said to be off the map",
                   "return [document.querySelectorAll('#rows tr').length, text('note').includes('1 faded track is off the map.')]",
                   [5, True])
+            check("every track's height is in view beside its name and age",
+                  "return ['.height', '#rows .height', '#rows td:last-child'].map(whole)", [True, True, True])
             roost.send_signal(signal.SIGSTOP)
             check("when Roost freezes the page says so, and shows nothing as live",
                   "await until(() => shown('trouble')); return [text('trouble').startsWith('Roost has stopped answering'), live(), text('hearing')]",
@@ -151,6 +153,8 @@ def main():
             check("the track in the middle of the map has no bearing from itself",
                   "await until(() => shown('look')); const cells = [...document.querySelectorAll('#rows tr')].map((r) => r.children[2].textContent);"
                   "return [cells[0], cells.slice(1).every((c) => c.endsWith('°'))]", ["–", True])
+            check("range and bearing take the height's place",
+                  "return [whole('#rows td.from-here'), getComputedStyle(document.querySelector('#rows .height')).display]", [True, "none"])
         end(roost)
 
         step("following a track that is not heard")
