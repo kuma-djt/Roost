@@ -2,7 +2,7 @@
 
 A release is a version tag. Pushing one runs [release.yml](../.github/workflows/release.yml), which builds the downloads, tries them, and opens a **draft** release. Nothing is public until the owner publishes the draft. Every pull request builds and tries the same downloads.
 
-1. `version` in `Cargo.toml` is the version, `CHANGELOG.md` has a `## v<version>` section, and the README's Try it names it. They land by pull request.
+1. `version` in `Cargo.toml` is the version, `CHANGELOG.md` has a `## v<version>` section, and the README's Try it and [start.md](start.md) name it (`ci/package.sh` checks both). They land by pull request.
 2. The Pidgin release that Roost needs for live feeds is published.
 3. `main` is green. Tag that commit and push the tag:
 
