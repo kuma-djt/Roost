@@ -126,11 +126,27 @@ def main():
             press("#change", pipe)
             press(".blank[data-key=center]", pipe)
             check("a press on the sentence lands while the feed is busy", "return text('question-text')", "Where is the middle of your map?")
+            check("Next question and Cancel are in view beside Show my view",
+                  "return ['#show-view', '#next', '#cancel'].map(whole)", [True, True, True])
+            check("every choice of every question is in view without scrolling",
+                  "const hidden = []; for (const name of ['show', 'range', 'fade', 'center']) {"
+                  "document.querySelector(`.blank[data-key=${name}]`).click(); await pause();"
+                  "hidden.push(...[...document.querySelectorAll('.choice')].map((c) => `[data-key='${c.dataset.key}'].choice`).filter((c) => !whole(c))); }"
+                  "return hidden", [])
             press("[data-key=here]", pipe)
             check("choosing to type a position shows both boxes and how to fill them in",
                   "await pause(); return [whole('[data-key=lat]'), whole('[data-key=lon]'), whole('#typed-help')]", [True, True, True])
             press("[data-key=follow]", pipe)
             check("choosing to follow a track shows which one", "await pause(); return whole('[data-key=track]')", True)
+            saved = (folder / "roost.json").read_text()
+            press("#cancel", pipe)
+            check("Cancel goes back to the view as it was", "await until(() => shown('look')); await pause();"
+                  "return document.getElementById('look').classList.contains('unmeasured')", True)
+            if (folder / "roost.json").read_text() != saved:
+                sys.exit("FAILED: Cancel changed the settings file.")
+            press("#change", pipe)
+            press(".blank[data-key=center]", pipe)
+            press("[data-key=follow]", pipe)
             press("#show-view", pipe)
             check("the track in the middle of the map has no bearing from itself",
                   "await until(() => shown('look')); const cells = [...document.querySelectorAll('#rows tr')].map((r) => r.children[2].textContent);"

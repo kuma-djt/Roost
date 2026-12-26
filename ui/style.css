@@ -153,14 +153,19 @@ dialog li { padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap
 /* The Raspberry Pi's own touch screen is 800 by 480. */
 @media (max-height: 560px) {
   #sentence { font-size: 24px; line-height: 1.7; }
-  .ask-side { padding: 12px 24px; gap: 10px; }
-  .finish { bottom: -12px; padding: 8px 0; }
+  .ask-side { padding: 8px 24px 12px; gap: 6px; }
+  #question { gap: 8px; }
+  #choices { gap: 8px; }
+  .finish { bottom: -12px; padding: 8px 0; column-gap: 8px; }
   .finish span { display: none; }
-  .choice { min-width: 104px; min-height: 60px; }
+  .choice { flex-direction: row; gap: 8px; min-width: 0; min-height: 48px; padding: 4px 12px; }
+  .choice[aria-pressed="true"] { padding: 2px 10px; }
+  .choice strong { font-size: 18px; }
+  #question[data-open="fade"] .choice span { display: none; } /* all four say the same, and take a line each */
 }
 @media (max-width: 640px) {
   #ask { grid-template-columns: minmax(0, 1fr); }
-  .ask-side { scroll-padding-bottom: 116px; }
+  .ask-side { scroll-padding-bottom: 168px; }
   #preview { display: none; }
   .both { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
   .list { border-left: 0; border-top: 1px solid var(--line); }
