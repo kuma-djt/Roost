@@ -116,6 +116,7 @@ async function follow() {
 }
 
 function trouble(text) {
+  if ($("trouble").textContent === text) return; // a screen reader reads it out each time it is set
   $("trouble").textContent = text;
   $("trouble").hidden = !text;
 }
@@ -289,7 +290,7 @@ function typeNode() {
   typed ??= { lat: String(draft.center.lat_deg), lon: String(draft.center.lon_deg) };
   const box = (key, label, example) =>
     el("label", {}, label, el("input", {
-      "data-key": key, value: typed[key], placeholder: example, inputmode: "text", autocomplete: "off",
+      "data-key": key, value: typed[key], placeholder: example, inputmode: "text", autocomplete: "off", "aria-describedby": "typed-help",
       oninput: (e) => {
         typed[key] = e.target.value;
         const center = typedPosition();
@@ -315,7 +316,7 @@ function drawAsk() {
   // Someone typing or choosing from a list is not interrupted by the next answer.
   if (!["INPUT", "SELECT"].includes(document.activeElement.tagName) || $("question").dataset.open !== open) {
     $("question").dataset.open = open;
-    $("question-text").textContent = questions[open].text;
+    if ($("question-text").textContent !== questions[open].text) $("question-text").textContent = questions[open].text;
     replace($("choices"), ...questions[open].choices());
   }
   $("next").hidden = open === QUESTIONS.at(-1);
@@ -633,11 +634,13 @@ $("show-view").addEventListener("click", async () => {
   if (await ask("PUT", "/api/settings", draft)) {
     draft = null;
     draw();
+    $("change").focus(); // the button that was pressed has gone, and the keyboard's place with it
   }
 });
 $("change").addEventListener("click", () => {
   startAsking();
   draw();
+  document.querySelector(".blank").focus();
 });
 const isNight = () => document.documentElement.classList.contains("night");
 function night(on) {
